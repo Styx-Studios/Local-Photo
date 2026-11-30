@@ -399,6 +399,9 @@ mod tests {
                         Err(e) => panic!("accept: {e}"),
                     }
                 };
+                // On Windows the accepted socket inherits the listener's non-blocking mode, so the
+                // first read could fail with WouldBlock before the client's line arrives.
+                stream.set_nonblocking(false).unwrap();
                 stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut writer = stream;
