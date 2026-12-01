@@ -19,7 +19,7 @@ looks in batch and export. What is below is the path to "ready for real work".
 - **Lenses.** No lens-profile base of our own. Today the correction comes from the data the camera
   records (Sony, Fujifilm, Nikon: docs `*-lens-corrections.md`).
 - **AI masks.** Object and Describe use the SAM 3 model, installed on request by the suite's local-AI
-  standard ("Install from file.", like AI Denoise). Subject, sky and people are heuristics, or the
+  standard ("Install from file…", like AI Denoise). Subject, sky and people are heuristics, or the
   camera's own mattes when the file has them.
 - **Remove, Heal and Enhance.** Leaner than Lightroom's.
 - **Output modules.** Map, book, publish and tethering do not exist. Slideshow does; print makes PDF

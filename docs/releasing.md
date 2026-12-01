@@ -1,63 +1,63 @@
 # Releasing Local Photo
 
-O pipeline de release é [`.github/workflows/release.yml`](../.github/workflows/release.yml).
-Ele roda em todo push de tag `v*` e publica a GitHub Release da tag.
+The release pipeline is [`.github/workflows/release.yml`](../.github/workflows/release.yml).
+It runs on every push of a `v*` tag and publishes the tag's GitHub Release.
 
-## Prepare e dispare um release
+## Prepare and trigger a release
 
-1. Merge das mudanças prontas em `main`.
-2. Suba a versão do workspace no `Cargo.toml` (`cargo xtask version set X.Y.Z`) e regenere o
-   `Cargo.lock` (`cargo update --workspace --offline`; nunca apagar o lock).
-3. Commit + push em `main`.
-4. `git tag vX.Y.Z && git push origin vX.Y.Z` (uma tag por push: mais de 3 tags juntas não geram
-   evento de push e o Release não dispara).
-5. Confira os jobs (`windows`, `linux`, `arch`) e o job `publish`. A release é criada com
-   `--generate-notes` e os assets são enviados com `--clobber` (idempotente: rodar de novo na
-   mesma tag re-sobe os arquivos).
+1. Merge the ready changes into `main`.
+2. Bump the workspace version in `Cargo.toml` (`cargo xtask version set X.Y.Z`) and regenerate the
+   `Cargo.lock` (`cargo update --workspace --offline`; never delete the lock).
+3. Commit + push to `main`.
+4. `git tag vX.Y.Z && git push origin vX.Y.Z` (one tag per push: more than 3 tags together do not
+   generate a push event and the Release does not fire).
+5. Check the jobs (`windows`, `linux`, `arch`) and the `publish` job. The release is created with
+   `--generate-notes` and the assets are uploaded with `--clobber` (idempotent: running again on
+   the same tag re-uploads the files).
 
-**Bump antes da tag, sempre**: a tag aponta para o HEAD, e os assets levam o nome da versão do
-`Cargo.toml` (`localphoto-<ver>-*`). Taggear sem bump publica assets com o número antigo.
+**Bump before the tag, always**: the tag points to HEAD, and the assets carry the version name from
+`Cargo.toml` (`localphoto-<ver>-*`). Tagging without a bump publishes assets with the old number.
 
-Tag não-publicada pode ser movida sem cerimônia (delete local + `git push origin :refs/tags/vX` +
-re-tag no commit bom + push da tag sozinha); só release **já publicada** exige apagar a release antes.
+An unpublished tag can be moved without ceremony (delete local + `git push origin :refs/tags/vX` +
+re-tag on the good commit + push the tag alone); only an **already published** release requires deleting the release first.
 
-## O que o workflow builda
+## What the workflow builds
 
-Só Windows, Linux e Arch (os mesmos jobs dos irmãos da suíte). Os scripts de `packaging/` para
-macOS, FreeBSD e Flatpak continuam no repo para uso manual, mas não são exercitados no CI
-deste fork.
+Only Windows, Linux and Arch (the same jobs as the suite's siblings). The `packaging/` scripts for
+macOS, FreeBSD and Flatpak stay in the repo for manual use, but are not exercised in this fork's
+CI.
 
-- **Windows** (`packaging/windows/package.ps1`): MSI per-machine (WiX 5.0.2 + extensões UI/Util,
-  UpgradeCode próprio) e o zip portable. Os dois vão em `dist/release/`.
+- **Windows** (`packaging/windows/package.ps1`): per-machine MSI (WiX 5.0.2 + UI/Util extensions,
+  own UpgradeCode) and the portable zip. Both go to `dist/release/`.
 - **Linux** (`packaging/linux/package.sh --formats "appimage deb rpm tar"`, Ubuntu 22.04, glibc
-  2.35+): `.AppImage` (+ `.zsync` quando há `zsyncmake`), `.deb` e `.rpm` (nfpm 2.48), e o
-  `.tar.gz` com a árvore FHS.
-- **Arch**: o job baixa o `.tar.gz` do job `linux`, carimba `pkgver`/`source`/`sha256sums` a partir
-  do `Cargo.toml` (padrão da suíte: PKGBUILD nunca fica com versão velha) e roda `makepkg` como
-  usuário `builder`; o asset sai como `localphoto-<ver>-linux-x86_64.pkg.tar.zst`.
-- **publish**: `SHA256SUMS.txt` + assinatura minisign de todo asset com os secrets
-  `MINISIGN_KEY`/`MINISIGN_PASSPHRASE`, auto-verificada contra `packaging/minisign.pub`. **Política
-  transitória**: sem secrets (ou chave que não bate) a release sai SEM assinatura, com warning no
-  log — nunca com assinatura inválida.
+  2.35+): `.AppImage` (+ `.zsync` when `zsyncmake` is present), `.deb` and `.rpm` (nfpm 2.48), and
+  the `.tar.gz` with the FHS tree.
+- **Arch**: the job downloads the `.tar.gz` from the `linux` job, stamps `pkgver`/`source`/`sha256sums` from
+  the `Cargo.toml` (suite standard: the PKGBUILD never keeps an old version) and runs `makepkg` as
+  the `builder` user; the asset comes out as `localphoto-<ver>-linux-x86_64.pkg.tar.zst`.
+- **publish**: `SHA256SUMS.txt` + minisign signature of every asset with the
+  `MINISIGN_KEY`/`MINISIGN_PASSPHRASE` secrets, self-verified against `packaging/minisign.pub`.
+  **Transitional policy**: without secrets (or a key that does not match) the release goes out
+  WITHOUT a signature, with a warning in the log — never with an invalid signature.
 
-## Fontes (CJK)
+## Fonts (CJK)
 
-O craft-fonts está vendored em `assets/craft-fonts` (rev `b076417`: BIZ UDPGothic, BIZ UDMincho,
-Shippori Mincho, Noto Sans CJK SC, NanumGothic, Noto Sans Indic/Arabic/Symbols). Os jobs passam
-`CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/assets/craft-fonts`; sem ele o build compila mas chinês/japonês
-saem como tofu. Ao atualizar o craft-fonts: trocar a árvore inteira, bump em
-`assets/ATTRIBUTION.md` e rodar `CRAFT_FONTS_DIR=assets/craft-fonts cargo test -p localphoto-ui-egui i18n`
-(o teste de cobertura de glifos). Os scripts de `packaging/` também aceitam `../craft-fonts` e um
-`CRAFT_FONTS_DIR` externo.
+The craft-fonts is vendored in `assets/craft-fonts` (rev `b076417`: BIZ UDPGothic, BIZ UDMincho,
+Shippori Mincho, Noto Sans CJK SC, NanumGothic, Noto Sans Indic/Arabic/Symbols). The jobs pass
+`CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/assets/craft-fonts`; without it the build compiles but Chinese/Japanese
+come out as tofu. When updating craft-fonts: swap the whole tree, bump
+`assets/ATTRIBUTION.md` and run `CRAFT_FONTS_DIR=assets/craft-fonts cargo test -p localphoto-ui-egui i18n`
+(the glyph coverage test). The `packaging/` scripts also accept `../craft-fonts` and an
+external `CRAFT_FONTS_DIR`.
 
-## Assinatura de código
+## Code signing
 
-Não há assinatura Authenticode/notarização neste fork (decisão da suíte: builds unsigned, o
-checksum do GitHub é a âncora de integridade). Se um dia houver: `packaging/windows/sign.ps1` e
-`packaging/macos/import-cert.sh` leem as variáveis de certificado do ambiente
-(`WINDOWS_CERTIFICATE`/`WINDOWS_CERTIFICATE_PASSWORD`, `AZURE_*`, `APPLE_*`) e degradam para
-artefato sem assinatura quando elas faltam.
+There is no Authenticode signing/notarization in this fork (suite decision: unsigned builds, the
+GitHub checksum is the integrity anchor). If there ever is one: `packaging/windows/sign.ps1` and
+`packaging/macos/import-cert.sh` read the certificate variables from the environment
+(`WINDOWS_CERTIFICATE`/`WINDOWS_CERTIFICATE_PASSWORD`, `AZURE_*`, `APPLE_*`) and degrade to an
+artifact without a signature when they are missing.
 
-**Bootstrap do auto-update:** uma instalação feita com um release anterior à política unsigned do
-`craft-update` precisa instalar, uma única vez, um release que já a contenha; daí em diante o
-auto-update flui.
+**Auto-update bootstrap:** an installation made with a release older than `craft-update`'s unsigned
+policy needs to install, once, a release that already contains it; from then on the auto-update
+flows.
