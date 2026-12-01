@@ -2200,6 +2200,7 @@
   "Search commands": "搜索命令",
   "No command matches.": "没有匹配的命令。",
   "Check for Updates…": "检查更新…",
+  "Check for updates at startup": "启动时检查更新",
   "Local Photo Updates": "Local Photo 更新",
   "Checking for updates…": "正在检查更新…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} 是当前可用的最新版本。",

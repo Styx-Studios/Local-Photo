@@ -2078,6 +2078,7 @@
   "Search commands": "Tìm lệnh",
   "No command matches.": "Không có lệnh nào khớp.",
   "Check for Updates…": "Kiểm tra cập nhật…",
+  "Check for updates at startup": "Kiểm tra cập nhật khi khởi động",
   "Local Photo Updates": "Cập nhật Local Photo",
   "Checking for updates…": "Đang kiểm tra cập nhật…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} là phiên bản mới nhất hiện có.",

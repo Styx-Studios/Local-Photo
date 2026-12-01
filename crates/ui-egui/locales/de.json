@@ -2457,6 +2457,7 @@
   "Search commands": "Befehle suchen",
   "No command matches.": "Kein Befehl passt.",
   "Check for Updates…": "Nach Updates suchen…",
+  "Check for updates at startup": "Beim Start nach Updates suchen",
   "Local Photo Updates": "Local-Photo-Updates",
   "Checking for updates…": "Suche nach Updates…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} ist die neueste verfügbare Version.",

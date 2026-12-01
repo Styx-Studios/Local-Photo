@@ -2158,6 +2158,7 @@
   "Search commands": "搜尋命令",
   "No command matches.": "沒有相符的命令。",
   "Check for Updates…": "檢查更新…",
+  "Check for updates at startup": "啟動時檢查更新",
   "Local Photo Updates": "Local Photo 更新",
   "Checking for updates…": "正在檢查更新…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} 是目前可用的最新版本。",

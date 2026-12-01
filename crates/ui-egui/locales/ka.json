@@ -2107,6 +2107,7 @@
   "Search commands": "ბრძანებების ძებნა",
   "No command matches.": "არცერთი ბრძანება არ ემთხვევა.",
   "Check for Updates…": "განახლებების შემოწმება…",
+  "Check for updates at startup": "გაშვებისას განახლებების შემოწმება",
   "Local Photo Updates": "Local Photo-ს განახლებები",
   "Checking for updates…": "განახლებების შემოწმება…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} ხელმისაწვდომი უახლესი ვერსიაა.",

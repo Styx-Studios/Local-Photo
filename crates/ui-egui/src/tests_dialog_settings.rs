@@ -119,6 +119,23 @@ fn every_tab_keeps_its_controls_inside_the_window() {
 }
 
 #[test]
+fn the_check_for_updates_at_startup_box_is_on_and_a_click_turns_it_off() {
+    // Given Settings on General, which carries the startup options
+    let mut h = demo([1600.0, 1000.0]);
+    show(&mut h, "general");
+    let id = "check:settings.checkUpdatesAtStartup";
+    // Then the box is there, on, with its label
+    assert!(h.app.widgets.iter().any(|(w, _)| w == id), "no {id} on General");
+    assert!(h.app.ui.settings.check_updates_at_startup, "on by default");
+    assert!(h.painted_text().iter().any(|text| text == "Check for updates at startup"), "the label is drawn");
+    // When it is clicked
+    assert_eq!(h.request("ui.clickWidget", json!({"id": id}), T)["ok"], true);
+    h.step();
+    // Then the app setting is off
+    assert!(!h.app.ui.settings.check_updates_at_startup, "a click turns it off");
+}
+
+#[test]
 fn a_row_of_many_choices_wraps_under_itself() {
     // Given an app window too narrow for the languages in one line
     let mut h = demo([900.0, 560.0]);

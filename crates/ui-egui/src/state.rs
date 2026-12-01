@@ -452,6 +452,9 @@ pub struct AppSettings {
     #[serde(deserialize_with = "lenient")]
     pub at_launch: LaunchLibrary,
     pub startup_view: StartupView,
+    /// Ask for a newer release when the app opens (Help ▸ Check for Updates… always works).
+    #[serde(default = "default_check_updates")]
+    pub check_updates_at_startup: bool,
     /// Ask before moving photos to Recently Deleted. Saved under a new key: earlier versions saved
     /// `confirmDelete: false` by default (#1239).
     #[serde(rename = "askBeforeDelete")]
@@ -545,6 +548,7 @@ impl Default for AppSettings {
             recent_opened: Default::default(),
             at_launch: LaunchLibrary::Last,
             startup_view: StartupView::Last,
+            check_updates_at_startup: true,
             confirm_delete: true,
             ask_before_move: true,
             close_dialogs_outside: false,
@@ -574,6 +578,11 @@ impl Default for AppSettings {
             lightroom_import: LightroomImport::Ask,
         }
     }
+}
+
+/// The default of [`AppSettings::check_updates_at_startup`]: on, as before the option existed.
+fn default_check_updates() -> bool {
+    true
 }
 
 /// The editor name that means PhotoCraft (Photo ▸ Edit In ▸ Edit in PhotoCraft): the host finds
@@ -1779,5 +1788,30 @@ mod loupe_info_tests {
         assert_eq!(saved["loupeMessages"], false);
         let read: AppSettings = serde_json::from_value(saved).unwrap();
         assert!(!read.loupe_messages);
+    }
+}
+
+#[cfg(test)]
+mod check_updates_tests {
+    use super::*;
+
+    /// A settings file from before the option existed opens with the check at start on, and the
+    /// rest of the file is still read.
+    #[test]
+    fn an_old_settings_file_without_the_option_checks_at_startup() {
+        let old: AppSettings = serde_json::from_str(r#"{"filmNames": false}"#).unwrap();
+        assert!(old.check_updates_at_startup);
+        assert!(AppSettings::default().check_updates_at_startup);
+        assert!(!old.film_names);
+    }
+
+    /// Turned off, the option is saved with the settings and read back off.
+    #[test]
+    fn the_option_round_trips_through_the_settings_file() {
+        let settings = AppSettings { check_updates_at_startup: false, ..AppSettings::default() };
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["checkUpdatesAtStartup"], false);
+        let read: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(!read.check_updates_at_startup);
     }
 }

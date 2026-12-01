@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::LocalPhotoApp;
+use crate::state::AppSettings;
 
 use craft_update::updater::{Action, Status, Updater};
 
@@ -64,13 +65,19 @@ pub(crate) fn check(app: &mut LocalPhotoApp) -> Result<Value, String> {
     }
 }
 
+/// Whether the check at start runs: the Settings option, on by default. The decision is a
+/// function of its own because really calling the check goes to the network, which tests don't.
+fn wants_the_startup_update_check(settings: &AppSettings) -> bool {
+    settings.check_updates_at_startup
+}
+
 pub(crate) fn tick(app: &mut LocalPhotoApp, ctx: &egui::Context) {
     {
         let rt = &mut app.updates_rt;
         rt.repaint = Some(ctx.clone());
         if std::mem::take(&mut rt.check_requested) {
             rt.updater.check_now(ctx);
-        } else if rt.startup_check {
+        } else if rt.startup_check && wants_the_startup_update_check(&app.ui.settings) {
             rt.updater.check_at_start(ctx);
         }
         rt.updater.tick(ctx);
@@ -144,6 +151,15 @@ mod tests {
             assert!(!rt.updater.prompt_open());
             assert_eq!(rt.updater.status(), &Status::Idle);
         }
+    }
+
+    #[test]
+    fn the_startup_check_follows_the_settings_option() {
+        // on with the default settings
+        assert!(wants_the_startup_update_check(&AppSettings::default()));
+        // off when the Settings box is turned off
+        let off = AppSettings { check_updates_at_startup: false, ..AppSettings::default() };
+        assert!(!wants_the_startup_update_check(&off));
     }
 
     #[test]

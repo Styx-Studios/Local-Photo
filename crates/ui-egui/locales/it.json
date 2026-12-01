@@ -2362,6 +2362,7 @@
   "Search commands": "Cerca comandi",
   "No command matches.": "Nessun comando corrisponde.",
   "Check for Updates…": "Verifica aggiornamenti…",
+  "Check for updates at startup": "Verifica aggiornamenti all'avvio",
   "Local Photo Updates": "Aggiornamenti di Local Photo",
   "Checking for updates…": "Verifica degli aggiornamenti in corso…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} è la versione più recente disponibile.",

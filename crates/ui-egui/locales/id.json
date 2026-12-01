@@ -2342,6 +2342,7 @@
   "Search commands": "Cari perintah",
   "No command matches.": "Tidak ada perintah yang cocok.",
   "Check for Updates…": "Periksa Pembaruan…",
+  "Check for updates at startup": "Periksa pembaruan saat mulai",
   "Local Photo Updates": "Pembaruan Local Photo",
   "Checking for updates…": "Memeriksa pembaruan…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} adalah versi terbaru yang tersedia.",

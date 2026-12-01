@@ -2195,6 +2195,7 @@
   "Search commands": "Поиск команд",
   "No command matches.": "Нет подходящих команд.",
   "Check for Updates…": "Проверить обновления…",
+  "Check for updates at startup": "Проверять обновления при запуске",
   "Local Photo Updates": "Обновления Local Photo",
   "Checking for updates…": "Проверка обновлений…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} — последняя доступная версия.",
