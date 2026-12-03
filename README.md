@@ -113,16 +113,9 @@ Windows (x64): `.msi` per-machine installer or portable `.zip`. Linux (x86_64): 
 [Releases](https://github.com/Styx-Studios/Local-Photo/releases). macOS and FreeBSD have packaging
 scripts in the repository, but no published build.
 
-Every release has a `SHA256SUMS.txt`. When the signing key is configured, each file also gets a
-[minisign](https://jedisct1.github.io/minisign/) signature from the suite's key; a release is published
-unsigned rather than with a signature that does not match.
-
-```sh
-minisign -Vm <file> -P RWTqN+hTTCFbDCGCA1cEJRLp2FSluxIUiJfqdoAYwkwNNVH5MTYH8qSN
-```
-
-The public key is also in [packaging/minisign.pub](packaging/minisign.pub). It is the same key for every
-Local app.
+Each release has a `SHA256SUMS.txt` with the SHA-256 of every file. To check a download, compare
+its hash with the file's line there (`sha256sum <file>` on Linux, `Get-FileHash <file>` in
+PowerShell). The in-app updater makes the same check and refuses a file that doesn't match.
 
 ## Where it comes from
 
@@ -145,7 +138,7 @@ pure-Rust RustCrypto provider.
 - Name, icon and app identifiers.
 - The shell shared by the Local apps: Automatic/Light/Dark appearance, the command palette, the
   settings and the update dialog.
-- Our own updater (`craft-update`, a permanent fork kept outside the upstream sync) with its signature
+- Our own updater (`craft-update`, a permanent fork kept outside the upstream sync) with its SHA-256
   check, and our own release pipeline (Windows and Linux packages, Arch).
 - TLS moved to `libs/rustls-rustcrypto`.
 - The vendored trees (`libs/`, `assets/craft-fonts`) live in this repository; the upstream's own CI is

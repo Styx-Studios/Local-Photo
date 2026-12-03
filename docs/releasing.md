@@ -35,10 +35,7 @@ CI.
 - **Arch**: the job downloads the `.tar.gz` from the `linux` job, stamps `pkgver`/`source`/`sha256sums` from
   the `Cargo.toml` (suite standard: the PKGBUILD never keeps an old version) and runs `makepkg` as
   the `builder` user; the asset comes out as `localphoto-<ver>-linux-x86_64.pkg.tar.zst`.
-- **publish**: `SHA256SUMS.txt` + minisign signature of every asset with the
-  `MINISIGN_KEY`/`MINISIGN_PASSPHRASE` secrets, self-verified against `packaging/minisign.pub`.
-  **Transitional policy**: without secrets (or a key that does not match) the release goes out
-  WITHOUT a signature, with a warning in the log — never with an invalid signature.
+- **publish**: `SHA256SUMS.txt` of every asset, then the GitHub release.
 
 ## Fonts (CJK)
 

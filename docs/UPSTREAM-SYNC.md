@@ -64,8 +64,6 @@ The base stays `bb08a69`: only chosen points enter (skill `sync-upstream`), not 
 
 ## Known pending items/gaps of this port
 
-- minisign signing of assets: fail-open until the `MINISIGN_KEY`/`MINISIGN_PASSPHRASE` secrets
-  exist in this repo (see `docs/releasing.md`).
 - macOS: `packaging/macos/dmg/dmg-layout.DS_Store` still carries the upstream name in the Finder
   layout (regenerating requires macOS); the bundle itself is already `Local Photo.app`.
 - Tests run in CI on Linux only (as in the upstream); on Windows the job compiles `cargo test
