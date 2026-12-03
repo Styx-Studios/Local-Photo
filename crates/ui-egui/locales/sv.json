@@ -2272,6 +2272,7 @@
   "Search commands": "Sök kommandon",
   "No command matches.": "Inget kommando matchar.",
   "Check for Updates…": "Sök efter uppdateringar…",
+  "Check for updates at startup": "Sök efter uppdateringar vid start",
   "Local Photo Updates": "Uppdateringar för Local Photo",
   "Checking for updates…": "Söker efter uppdateringar…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} är den senaste tillgängliga versionen.",

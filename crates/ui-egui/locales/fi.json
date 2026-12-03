@@ -2331,6 +2331,7 @@
   "Search commands": "Hae komentoja",
   "No command matches.": "Mikään komento ei täsmää.",
   "Check for Updates…": "Tarkista päivitykset…",
+  "Check for updates at startup": "Tarkista päivitykset käynnistyksen yhteydessä",
   "Local Photo Updates": "Local Photon päivitykset",
   "Checking for updates…": "Tarkistetaan päivityksiä…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} on uusin saatavilla oleva versio.",

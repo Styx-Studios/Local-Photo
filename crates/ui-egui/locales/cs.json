@@ -2412,6 +2412,7 @@
   "Search commands": "Hledat příkazy",
   "No command matches.": "Žádný příkaz neodpovídá.",
   "Check for Updates…": "Zkontrolovat aktualizace…",
+  "Check for updates at startup": "Zkontrolovat aktualizace při spuštění",
   "Local Photo Updates": "Aktualizace Local Photo",
   "Checking for updates…": "Kontrola aktualizací…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} je nejnovější dostupná verze.",

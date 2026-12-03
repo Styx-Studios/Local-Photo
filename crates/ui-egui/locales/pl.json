@@ -2126,6 +2126,7 @@
   "Search commands": "Szukaj poleceń",
   "No command matches.": "Żadne polecenie nie pasuje.",
   "Check for Updates…": "Sprawdź aktualizacje…",
+  "Check for updates at startup": "Sprawdzaj aktualizacje przy uruchomieniu",
   "Local Photo Updates": "Aktualizacje Local Photo",
   "Checking for updates…": "Sprawdzanie aktualizacji…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} to najnowsza dostępna wersja.",

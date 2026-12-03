@@ -2199,6 +2199,7 @@
   "Search commands": "コマンドを検索",
   "No command matches.": "一致するコマンドはありません。",
   "Check for Updates…": "アップデートを確認…",
+  "Check for updates at startup": "起動時にアップデートを確認",
   "Local Photo Updates": "Local Photo のアップデート",
   "Checking for updates…": "アップデートを確認しています…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} は利用可能な最新バージョンです。",
