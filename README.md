@@ -86,7 +86,7 @@ Details: [docs/ai-masks.md](docs/ai-masks.md), [docs/denoise.md](docs/denoise.md
 
 - Photos and edits never leave the computer.
 - On start the app asks GitHub whether a newer release exists, and downloads it only if you accept.
-  There is no setting to turn the check off yet.
+  "Check for updates at startup" in Settings turns that off; Help ▸ Check for Updates… still runs one.
 - Everything else that uses the network is a download you ask for (some are offered the first time
   you use a feature): the face models (GitHub and Hugging Face), SAM 3 (you download it yourself or
   from a mirror you configure; the app ships no download location), the GeoNames place names used to
