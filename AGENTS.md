@@ -1,68 +1,101 @@
 # AGENTS.md — Local Photo
 
-Fork independente do lightcraft (ArtCraft), rebrandado para a suíte Local do João.
-Rust puro + egui. Sem conta, sem telemetria, sem dependência de servidores de terceiros.
-Biblioteca de fotos + revelação RAW não destrutiva; o Lightroom é a referência de comportamento.
+Independent fork of lightcraft (ArtCraft), rebranded for João's Local suite.
+Pure Rust + egui. No account, no telemetry, no dependency on third-party servers.
+Photo library + non-destructive RAW development; Lightroom is the behaviour reference.
 
-## Regras
-- **Dependências:** toda dep que entra/sai/atualiza exige `Cargo.lock` commitado +
-  linha no inventário do repo `Styx-Studios/local-deps` (regra completa em
-  `local-deps/WORKFLOW.md`). PR sem isso não mergea.
-- **Sem fontes git:** nenhuma dependência pode apontar para `git+` (o CI valida; vale para
-  `Cargo.lock` da raiz e o de `libs/craft-libs`). Tudo vem do crates.io (pinado pelo lock) ou de
+## How work reaches `main` (common to every Local app)
+
+This repository is one of the Local apps. The suite-wide rules live in the maintainer's private
+`dev-notes` repository (`AGENTS.md`, `MEMORY.md`, `docs/git-protocol.md`, `docs/planos/padrao-craft.md`).
+**If you are an agent and that repository is not on this machine, stop and ask the maintainer before
+changing anything:** the rules below are the summary, not the whole.
+
+- **Never in the main checkout.** Work in a worktree `<root>/worktree-claude/<repo>-<topic>` on a
+  branch `claude/<topic>`, created from an up-to-date `origin/main`; push the branch. The main
+  checkout stays clean on `main`. Nothing is committed directly to `main`.
+- **Commits:** in Portuguese, one intent per commit, no `Co-Authored-By`. Everything published in the
+  repository (README, ROADMAP, docs, code comments, this file) is in English.
+- **Local gate before every push:** `cargo xtask ci` (format, clippy with `-D warnings`, build, unit
+  and kittest tests, the app's own checks, `cargo deny`, the `local-libs` mirror check). Never
+  `cargo fmt --all`: it reformats the vendored code in `libs/`. Changed `packaging/`? The gate still
+  runs: tests read the `.wxs`, `.desktop` and metainfo files.
+- **Release only through `release.sh`** (`Styx-Studios-Crates/scripts/release.sh <app> <branch> <X.Y.Z>`
+  in `dev-notes`): it merges the green branch, bumps the version, waits for CI on `main` and pushes
+  the tag; GitHub Actions builds and publishes. Never create a tag or a release by hand. Changes that
+  do not alter the binary (docs, this file, README, workflows, `deny.toml`) need no release: open a
+  pull request from the `claude/<topic>` branch, wait for green CI and merge it; no version bump, no tag.
+- **Delivery standard** for code and UI:
+  - a clean-context review of each unit before the next one;
+  - a test that fails without the change for every bug, and a test for every new function;
+    `cargo test` never reads or writes the user's real settings, files or AI connections;
+  - UI: a visual pass in light and dark, at the window's minimum width and at about 1100 px, using
+    mouse **and** keyboard;
+  - accessibility: every new or touched control has a name, the right role and works from the
+    keyboard (visible focus, Tab order, Enter/Space, Esc), with an automatic kittest check on the
+    AccessKit tree;
+  - docs that the change made false (README, ROADMAP, this file) fixed in the same change.
+- **Dependencies:** every added, removed or updated dependency needs the committed `Cargo.lock` and a
+  line in the `Styx-Studios/local-deps` inventory. No git dependencies.
+- **Shared code** (`craft-update`, `craft-mcp`, `craft-ai-ui`, `craft-icons`, `craft-palette` under
+  `libs/craft-libs/crates/`, the fonts under `assets/craft-fonts/`, and `libs/local-ai/` where the app
+  has it): these are mirrors of `Styx-Studios/local-libs` and `Styx-Studios/local-ai`. Change them at
+  the source and sync; `scripts/check-mirror.sh` fails otherwise.
+- **Secrets:** never read, copy or print keys, keystores, passphrases or `.env` files.
+
+## Rules
+- **No git sources:** no dependency may point to `git+` (CI checks this; applies to the root
+  `Cargo.lock` and to the one in `libs/craft-libs`). Everything comes from crates.io (pinned by the lock) or from
   `libs/` (vendored).
-- **Commits:** português, sem Co-Authored-By.
-- **Release:** tag `vX.Y.Z` → o Actions builda Windows + Linux + Arch e publica. Mínimo local.
-- **Disco:** no workspace do João vale a política de `target/` do dev-notes (`MEMORY.md` §4 — limpa o que
-  está frio ou feito, mantém durante iteração ativa); fora dele, `cargo clean` ao terminar. Builds pesados são do CI.
+- **Disk:** on the maintainer's workstation the `target/` policy of `dev-notes` (`MEMORY.md` §4) applies; elsewhere, `cargo clean` when done.
 
-## Estrutura
-- `crates/` — engine e módulos (`localphoto-*`), em camadas L0–L6 (`cargo xtask layers`)
-- `apps/localphoto` — app desktop + control channel; `apps/localphoto-cli` — CLI/MCP
-- `libs/` — forks vendored: `craft-libs` (base 1e6f1278; `crates/update` vem do `local-libs`),
+## Structure
+- `crates/` — engine and modules (`localphoto-*`), in layers L0–L6 (`cargo xtask layers`)
+- `apps/localphoto` — desktop app + control channel; `apps/localphoto-cli` — CLI/MCP
+- `libs/` — vendored forks: `craft-libs` (base 1e6f1278; `crates/update` comes from `local-libs`),
   `egui` 6d518fc, `winit` a517b38, `winprint.rs` 417ac3c, `rustls-rustcrypto`
-- `assets/craft-fonts/` — o craft-fonts inteiro vendored (build input `CRAFT_FONTS_DIR`)
+- `assets/craft-fonts/` — the whole of craft-fonts, vendored (build input `CRAFT_FONTS_DIR`)
 - `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/tar), Arch (PKGBUILD), macOS, FreeBSD
-- `docs/` — arquitetura, formatos, paridade, release (`docs/releasing.md`)
-- `xtask/` — tarefas de build/CI (`cargo xtask ci`, `layers`, `assets`)
-- `scripts/check-mirror.sh` — confere as crates e os assets (`craft-fonts`) espelhados do `local-libs` contra a fonte (CI e `xtask ci`)
+- `docs/` — architecture, formats, parity
+- `xtask/` — build/CI tasks (`cargo xtask ci`, `layers`, `assets`)
+- `scripts/check-mirror.sh` — checks the crates and assets (`craft-fonts`) mirrored from `local-libs` against the source (CI and `xtask ci`)
 
 ## Agent-native (MCP)
-`crates/mcp` (servidor stdio + headless/`Remote` do control channel loopback) e
-`localphoto-cli mcp` (headless ou `--connect [ADDR]`). A crate compartilhada da suíte é
-**`craft-mcp`** (fonte `local-libs`, espelho em `libs/craft-libs/crates/mcp`), usada no `--connect`
-(porta nua = loopback; host público recusado). `run --script` aceita JSON Lines ou um array de
-passos; `commands --search TEXT` filtra o catálogo. **Dívida**: as flags
-`--automation-read-root`/`--automation-write-root` ainda não existem neste app. Docs: `docs/mcp.md`.
+`crates/mcp` (stdio server + headless/`Remote` over the loopback control channel) and
+`localphoto-cli mcp` (headless or `--connect [ADDR]`). The suite's shared crate is
+**`craft-mcp`** (source `local-libs`, mirror in `libs/craft-libs/crates/mcp`), used by `--connect`
+(bare port = loopback; public host refused). `run --script` accepts JSON Lines or an array of
+steps; `commands --search TEXT` filters the catalogue. **Debt**: the flags
+`--automation-read-root`/`--automation-write-root` do not exist in this app yet. Docs: `docs/mcp.md`.
 
 ## Build
 ```
 cargo build --locked          # debug
-cargo test --locked           # as fontes vendored entram sempre (.cargo/config.toml), igual ao CI
-cargo xtask ci                # gate completo (fmt, clippy, testes, camadas, assets, cargo-deny, espelhos do local-libs)
+cargo test --locked           # the vendored sources are always used (.cargo/config.toml), same as CI
+cargo xtask ci                # full gate (fmt, clippy, tests, layers, assets, cargo-deny, local-libs mirrors)
 packaging/windows/package.ps1 # MSI + portable (Windows)
 packaging/linux/package.sh    # AppImage/deb/rpm/tar (Linux)
 ```
 
-Fontes CJK: o craft-fonts vendored em `assets/craft-fonts` é o build input
-(`CRAFT_FONTS_DIR=assets/craft-fonts cargo run -p localphoto`). Sem ele tudo compila e roda, mas
-chinês/japonês ficam sem glifos; os releases sempre buildam com ele.
+CJK fonts: the craft-fonts vendored in `assets/craft-fonts` is the build input
+(`CRAFT_FONTS_DIR=assets/craft-fonts cargo run -p localphoto`). Without it everything builds and runs, but
+Chinese/Japanese have no glyphs; releases always build with it.
 
-Regras técnicas do código (never-crash, camadas, tudo é comando, testes):
-`AGENTS.md` do upstream equivale a `docs/contributing.md` quando existir; as regras vivas são:
-nada de `unsafe` fora de `crates/sysmem`, nada de `unwrap`/`panic!` em código de produção,
-toda entrada (arquivo, comando, MCP, preferências) é hostil até prova em contrário.
+Technical code rules (never-crash, layers, everything is a command, tests):
+the upstream's `AGENTS.md` corresponds to `docs/contributing.md` here, where that file exists; the live rules are:
+no `unsafe` outside `crates/sysmem`, no `unwrap`/`panic!` in production code,
+every input (file, command, MCP, preferences) is hostile until proven otherwise.
 
-## Upstream e a pasta `C:\Dev\storytold`
+## Upstream and the `C:\Dev\storytold` folder
 
-Menções a `storytold/*` em código, comentários, docs e atribuições (NOTICE/ATTRIBUTION) são
-referência histórica e obrigação de licença. **Nada** é lido de `C:\Dev\storytold` em build, teste
-ou release: tudo vem do próprio repo (crates.io pinado pelo lock + `libs/`/`assets/craft-fonts`
-vendored). Essa pasta existe somente como referência local para a skill `sync-upstream`.
+Mentions of `storytold/*` in code, comments, docs and attributions (NOTICE/ATTRIBUTION) are
+historical reference and a license obligation. **Nothing** is read from `C:\Dev\storytold` in build, test
+or release: everything comes from the repo itself (crates.io pinned by the lock + vendored `libs/`/`assets/craft-fonts`).
+That folder exists only as a local reference for the `sync-upstream` skill.
 
-## Assets: ícones, imagens, fontes
-- Nenhum asset de produto proprietário (Adobe e afins). Só trabalho próprio, domínio público/CC0,
-  CC-BY com atribuição, OFL ou permissivo (MIT/Apache).
-- Todo asset tem linha em `assets/ATTRIBUTION.md` no mesmo commit (`cargo xtask assets` valida;
-  `libs/` é árvore vendored e carrega a atribuição de origem).
-- Fontes fora do Inter embutido vivem no craft-fonts (vendored em `assets/craft-fonts`).
+## Assets: icons, images, fonts
+- No proprietary product assets (Adobe and the like). Only own work, public domain/CC0,
+  CC-BY with attribution, OFL or permissive (MIT/Apache).
+- Every asset has a line in `assets/ATTRIBUTION.md` in the same commit (`cargo xtask assets` checks;
+  `libs/` is a vendored tree and carries its original attribution).
+- Fonts other than the embedded Inter live in craft-fonts (vendored in `assets/craft-fonts`).
