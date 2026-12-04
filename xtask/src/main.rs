@@ -63,7 +63,7 @@ fn main() -> ExitCode {
         Some("assets") => assets::run(&root()),
         Some("fmt") => cmd_fmt(),
         Some("bench") => bench::run(&root(), &rest),
-        Some("ci") => wix_check::run().and_then(|()| cmd_ci(&rest)),
+        Some("ci") => wix_check::around(|| cmd_ci(&rest)),
         Some("wix") => wix_check::run(),
         Some("corpus") => cmd_corpus(rest.contains(&"--download")),
         Some("stats") => stats::run(&root(), rest.contains(&"--exact")),
