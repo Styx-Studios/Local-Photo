@@ -35,9 +35,10 @@ changing anything:** the rules below are the summary, not the whole.
   - docs that the change made false (README, ROADMAP, this file) fixed in the same change.
 - **Dependencies:** every added, removed or updated dependency needs the committed `Cargo.lock` and a
   line in the `Styx-Studios/local-deps` inventory. No git dependencies.
-- **Shared crates** (`craft-update`, `craft-mcp`, `craft-ai-ui`, `craft-icons`, `craft-palette`,
-  `local-ai`, fonts): the copies under `libs/` are mirrors of `Styx-Studios/local-libs` and
-  `Styx-Studios/local-ai`. Change them at the source and sync; `scripts/check-mirror.sh` fails otherwise.
+- **Shared code** (`craft-update`, `craft-mcp`, `craft-ai-ui`, `craft-icons`, `craft-palette` under
+  `libs/craft-libs/crates/`, the fonts under `assets/craft-fonts/`, and `libs/local-ai/` where the app
+  has it): these are mirrors of `Styx-Studios/local-libs` and `Styx-Studios/local-ai`. Change them at
+  the source and sync; `scripts/check-mirror.sh` fails otherwise.
 - **Secrets:** never read, copy or print keys, keystores, passphrases or `.env` files.
 
 ## Rules
@@ -53,7 +54,7 @@ changing anything:** the rules below are the summary, not the whole.
   `egui` 6d518fc, `winit` a517b38, `winprint.rs` 417ac3c, `rustls-rustcrypto`
 - `assets/craft-fonts/` — the whole of craft-fonts, vendored (build input `CRAFT_FONTS_DIR`)
 - `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/tar), Arch (PKGBUILD), macOS, FreeBSD
-- `docs/` — architecture, formats, parity, release (`docs/releasing.md`)
+- `docs/` — architecture, formats, parity
 - `xtask/` — build/CI tasks (`cargo xtask ci`, `layers`, `assets`)
 - `scripts/check-mirror.sh` — checks the crates and assets (`craft-fonts`) mirrored from `local-libs` against the source (CI and `xtask ci`)
 
