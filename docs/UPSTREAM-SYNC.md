@@ -18,7 +18,7 @@ nothing enters without review. General rules in `docs/planos/licoes-de-porta.md`
 |---|---|---|
 | `libs/craft-libs` | `storytold/craft-libs` | `1e6f1278` |
 | `libs/craft-libs/crates/update` | **`Styx-Studios/local-libs`** (the suite's single source) | see the repo's `HASHES.update` |
-| `libs/craft-libs/crates/platform` | **`Styx-Studios/local-libs`** (ours since 2026-12-04) | `HASHES.platform` of the source | **out of `sync-upstream`**, like `update`: change it in the source and replicate with `scripts/sync.ps1 -Crate platform -Mode push`; `scripts/check-mirror.sh` fails on an edited copy |
+| `libs/craft-libs/crates/platform`, `libs/craft-libs/crates/window` | **`Styx-Studios/local-libs`** (ours since 2026-12-04) | `HASHES.platform`, `HASHES.window` of the source | **out of `sync-upstream`**, like `update`: change them in the source and replicate with `scripts/sync.ps1 -Crate <crate> -Mode push`; `scripts/check-mirror.sh` fails on an edited copy |
 | `libs/egui` | `storytold/egui` | `6d518fc` |
 | `libs/winit` | `storytold/winit` | `a517b38` |
 | `libs/winprint.rs` | `storytold/winprint.rs` | `417ac3c` (craft-libs also pins `5f80b9b`; both crates resolve by path) |
