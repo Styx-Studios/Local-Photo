@@ -12,6 +12,7 @@ mod ico;
 mod layers;
 mod stats;
 mod version;
+mod wix_check;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -21,6 +22,8 @@ usage: cargo xtask <command>
 
 commands:
   assets          every image/icon/font/media file is attributed in assets/ATTRIBUTION.md; no Adobe assets
+  wix             the Windows installer sources still build with WiX (local-libs wix-check;
+                  Windows only; also first in `ci`)
   fmt             fmt --check for the workspace's own packages (never the vendored trees in libs/)
   bench [FILE] [--strict] [--threshold PCT]
                   run the render benchmark, append to target/bench/history.jsonl, compare CPU time with
@@ -60,7 +63,8 @@ fn main() -> ExitCode {
         Some("assets") => assets::run(&root()),
         Some("fmt") => cmd_fmt(),
         Some("bench") => bench::run(&root(), &rest),
-        Some("ci") => cmd_ci(&rest),
+        Some("ci") => wix_check::around(|| cmd_ci(&rest)),
+        Some("wix") => wix_check::run(),
         Some("corpus") => cmd_corpus(rest.contains(&"--download")),
         Some("stats") => stats::run(&root(), rest.contains(&"--exact")),
         Some("raw-frame") => cmd_raw_frame(&rest),
