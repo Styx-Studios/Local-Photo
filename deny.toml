@@ -100,16 +100,5 @@ ignore = [
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; Linux D-Bus stack (portal/accessibility)" },
 # <<< common
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; sem vulnerabilidade, vem do código do app, não do craft-update (jiff)" },
-    # zip 7.2.0 vem só do candle-core (leitura de pesos .pth/.npz do modelo de segmentação): o código nunca
-    # chama `extract()` nem lê zip de origem não confiável (os modelos são os que o app baixa). Sair exige
-    # atualizar o candle (7.x -> 9.x do zip), que é decisão de dependência separada.
-    { id = "RUSTSEC-2026-0367", reason = "zip 7.2 (candle-core): ZipArchive::extract nunca é chamado" },
-    { id = "RUSTSEC-2026-0368", reason = "zip 7.2 (candle-core): ZipArchive::extract nunca é chamado" },
-    { id = "RUSTSEC-2026-0369", reason = "zip 7.2 (candle-core): ZipArchive::extract nunca é chamado" },
-    { id = "RUSTSEC-2026-0429", reason = "zip 7.2 (candle-core): só lê pesos de modelo que o próprio app baixa" },
-    { id = "RUSTSEC-2026-0545", reason = "zip 7.2 (candle-core): ZipArchive::extract nunca é chamado" },
-    { id = "RUSTSEC-2026-0546", reason = "zip 7.2 (candle-core): ZipStreamReader não é usado" },
-    { id = "RUSTSEC-2026-0547", reason = "zip 7.2 (candle-core): só lê pesos de modelo que o próprio app baixa" },
-    { id = "RUSTSEC-2026-0548", reason = "zip 7.2 (candle-core): ZipArchive::extract nunca é chamado" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (ab_glyph, texto do engine); sem versão segura e sem vulnerabilidade, só abandono" },
 ]

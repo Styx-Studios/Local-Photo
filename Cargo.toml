@@ -102,10 +102,11 @@ rav1e = { version = "0.8.1", default-features = false, features = ["threading"] 
 avif-serialize = "0.8.6"
 
 # gpu (crates/gpu; native backends only, no GL: everything stays pure Rust)
-# SAM 3 inference (localphoto-segment). 0.9.2: later releases pull `tokenizers` with the
-# Oniguruma C library into candle-core, and the product is pure Rust.
-candle-core = { version = "=0.9.2", default-features = false }
-candle-nn = { version = "=0.9.2", default-features = false }
+# SAM 3 inference (localphoto-segment). Pinned: every update is measured first (docs/ai-masks.md,
+# "Measuring a change"). 0.11.1 reads archives with zip 9 (0.9.2 brought the unpatched zip 7.2) and
+# takes `tokenizers` without its default features, so no Oniguruma C library: still pure Rust.
+candle-core = { version = "=0.11.1", default-features = false }
+candle-nn = { version = "=0.11.1", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"] }
 pollster = "1"
 
