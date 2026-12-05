@@ -33,6 +33,8 @@ pub mod mask;
 mod neck;
 mod nn;
 pub mod remote;
+#[cfg(test)]
+mod synthetic;
 pub mod tokenizer;
 mod tracker;
 mod vit;

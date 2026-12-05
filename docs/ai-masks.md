@@ -251,3 +251,30 @@ python3 -m venv .venv-sam3 && .venv-sam3/bin/pip install -r tools/requirements-s
 .venv-sam3/bin/python tools/sam3_reference.py photo.jpg ref.safetensors
 LOCALPHOTO_SAM3_DIR=<model dir> LOCALPHOTO_SAM3_REF=ref.safetensors cargo test -p localphoto-segment --release -- --nocapture
 ```
+
+## Measuring a change to the tensor library
+
+`candle` is pinned to an exact version, and an update is measured before it is taken:
+`examples/sam3_measure.rs` in `crates/segment` runs the model on fixed images (binary PPM files)
+and keeps the backbone features, the click masks' logits and the detector's answers as raw `f32`
+files, with the time of each step.
+
+```sh
+cargo run -p localphoto-segment --release --example sam3_measure -- run <model dir> <out dir> <image.ppm>...
+# ...update, build again, run into another folder, then:
+cargo run -p localphoto-segment --release --example sam3_measure -- compare <out dir a> <out dir b>
+```
+
+`compare` says, per file, whether the two runs are bit-identical and otherwise how far apart they
+are and how many values changed sign (a mask is where a logit is above zero). Peak memory is read
+from outside the process.
+
+A machine that may not download the gated checkpoint can still check the arithmetic: the ignored
+test `writes_a_synthetic_checkpoint` (`crates/segment/src/synthetic.rs`) writes a model folder
+with every tensor of the real model, filled with deterministic pseudo-random values. Its masks mean
+nothing, but they are the same numbers on every run, and the graph, the time and the memory are
+the real model's.
+
+```sh
+LOCALPHOTO_SAM3_SYNTHETIC=<empty folder> cargo test -p localphoto-segment --release -- --ignored writes_a_synthetic_checkpoint
+```
