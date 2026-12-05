@@ -1,7 +1,9 @@
 //! Reverse geocoding (issue #582): fill City / State / Country from a photo's GPS position, offline, with the
 //! GeoNames place names ([`localphoto_geocode`]). The place names (CC-BY 4.0) are not shipped with the app: the user
-//! downloads them once (`metadata.downloadPlaceNames`, ~3 MB from download.geonames.org) into the settings folder;
-//! after that every lookup is local and no position ever leaves the machine.
+//! downloads them once (`metadata.downloadPlaceNames`, ~3.5 MB) into the settings folder; after that every lookup is
+//! local and no position ever leaves the machine. They come from Local Photo's own release assets (an unchanged copy
+//! of the GeoNames dump of [`localphoto_geocode::GEONAMES_SNAPSHOT`], each file checked against a pinned size and
+//! SHA-256) and from nowhere else; someone who wants a newer dump puts the files in the folder themselves.
 //!
 //! Sources: GeoNames dump readme (prose); own design.
 
@@ -12,7 +14,7 @@ use std::time::SystemTime;
 use serde_json::{Value, json};
 
 use localphoto_catalog::{Op, PhotoId};
-use localphoto_geocode::{GEONAMES_ATTRIBUTION, GEONAMES_FILES, GeoNames, LatLon};
+use localphoto_geocode::{GEONAMES_ASSETS, GEONAMES_ATTRIBUTION, GEONAMES_FILES, GEONAMES_RELEASE, GEONAMES_SNAPSHOT, GeoNames, LatLon};
 
 use super::{CommandSpec, always, bad, bool_or, cmd, has_selection, str_param};
 use crate::activity::Cancel;
@@ -41,10 +43,30 @@ struct DownloadShared {
     unreported: Option<DownloadOutcome>,
 }
 
+/// Where the place names are downloaded from, and what each file must be: the address the files are under, and
+/// (file name, size in bytes, SHA-256) of the zipped cities list, the states and the countries.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Source {
+    base: String,
+    files: [(String, u64, String); 3],
+}
+
+impl Default for Source {
+    /// Local Photo's own release assets: the only place the app downloads the place names from.
+    fn default() -> Self {
+        Source {
+            base: format!("{}/{GEONAMES_RELEASE}", localphoto_fetch::assets::RELEASES),
+            files: GEONAMES_ASSETS.map(|(name, size, sha256)| (name.to_string(), size, sha256.to_string())),
+        }
+    }
+}
+
 /// The session's place names: the parsed gazetteer (kept while its file is unchanged) and the download state.
 #[derive(Default)]
 pub struct PlaceNames {
     shared: Arc<Mutex<DownloadShared>>,
+    /// Where a download comes from (tests point it at a loopback server; no command can change it).
+    source: Source,
     /// (cities file, its size, its modification time, the parsed names).
     cache: Option<(PathBuf, u64, Option<SystemTime>, Arc<GeoNames>)>,
 }
@@ -101,7 +123,7 @@ fn status(s: &mut Session, p: &Value) -> Result<Value> {
     };
     Ok(json!({
         "downloaded": size.is_some(), "bytes": size, "path": dir, "downloading": sh.running, "lastDownload": last, "lastError": error,
-        "attribution": GEONAMES_ATTRIBUTION, "source": localphoto_geocode::GEONAMES_BASE,
+        "attribution": GEONAMES_ATTRIBUTION, "source": s.place_names.source.base, "snapshot": GEONAMES_SNAPSHOT,
     }))
 }
 
@@ -185,65 +207,100 @@ mod download {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
-    use localphoto_geocode::{GEONAMES_BASE, GEONAMES_ZIP};
-
     use super::*;
     use crate::activity::Unit;
 
-    const MAX_ZIP: u64 = 64 * 1024 * 1024;
     const MAX_TEXT: usize = 256 * 1024 * 1024;
+    /// The folder inside the place names folder where the files wait until all three have arrived.
+    pub(super) const STAGING: &str = ".localphoto-place-names-download";
 
-    fn get(name: &str, base: &str, dir: &Path, cancel: &AtomicBool, task: &crate::activity::TaskHandle) -> std::result::Result<(), String> {
+    /// Why a download did not end with usable place names.
+    #[derive(Debug, PartialEq)]
+    pub(super) enum Failure {
+        /// Local Photo's release does not hold the file.
+        NotPublished,
+        Other(String),
+    }
+
+    impl Failure {
+        /// What the user is told.
+        pub(super) fn message(&self) -> String {
+            match self {
+                Failure::NotPublished => format!("{}.", localphoto_fetch::assets::not_published_message("the place names")),
+                Failure::Other(e) => format!("Could not download the place names: {e}. Check the connection and try again."),
+            }
+        }
+    }
+
+    /// Fetch one pinned file into `dir`: it has the size and SHA-256 recorded for it, or it is not kept.
+    fn get(
+        file: &(String, u64, String),
+        base: &str,
+        dir: &Path,
+        cancel: &AtomicBool,
+        task: &crate::activity::TaskHandle,
+    ) -> std::result::Result<(), Failure> {
+        let (name, size, sha256) = file;
         let _ = std::fs::remove_file(dir.join(name));
-        let file = localphoto_fetch::FileSpec { name, size: None, sha256: None, max: MAX_ZIP };
-        localphoto_fetch::download_url(&file, &format!("{base}{name}"), dir, &localphoto_fetch::Options::default(), cancel, &mut |pr| {
+        let spec = localphoto_fetch::FileSpec { name, size: Some(*size), sha256: Some(sha256), max: *size };
+        localphoto_fetch::download_url(&spec, &format!("{base}/{name}"), dir, &localphoto_fetch::Options::default(), cancel, &mut |pr| {
             task.progress(pr.done, pr.total.max(pr.done))
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| if localphoto_fetch::assets::not_published(&e) { Failure::NotPublished } else { Failure::Other(e.to_string()) })
     }
 
-    /// Fetch and unpack the place names into `dir`; the new files replace the old ones only when complete.
-    pub(super) fn run(base: &str, dir: &Path, cancel: &AtomicBool, task: &crate::activity::TaskHandle) -> std::result::Result<usize, String> {
-        let staging = dir.join(".download");
-        std::fs::create_dir_all(&staging).map_err(|e| format!("could not create {}: {e}", staging.display()))?;
-        get(GEONAMES_ZIP, base, &staging, cancel, task)?;
-        let zip = std::fs::read(staging.join(GEONAMES_ZIP)).map_err(|e| e.to_string())?;
-        let cities = localphoto_geocode::unzip::extract(&zip, GEONAMES_FILES[0], MAX_TEXT).map_err(|e| e.to_string())?;
-        let places = GeoNames::parse(&String::from_utf8_lossy(&cities), None, None).len();
-        if places == 0 {
-            return Err("the downloaded place list is empty".into());
-        }
-        let _ = std::fs::remove_file(staging.join(GEONAMES_ZIP));
-        let write = |name: &str, data: &[u8]| std::fs::write(dir.join(name), data).map_err(|e| format!("could not save {name}: {e}"));
-        for name in &GEONAMES_FILES[1..] {
-            // optional: without them states stay blank and countries are ISO codes
-            match get(name, base, &staging, cancel, task).and_then(|()| std::fs::read(staging.join(name)).map_err(|e| e.to_string())) {
-                Ok(b) => write(name, &b)?,
-                Err(e) => log::warn!("place names: {name}: {e}"),
+    /// Fetch and unpack the place names into `dir`; the new files replace the old ones only when all three have
+    /// arrived and checked out.
+    pub(super) fn run(source: &Source, dir: &Path, cancel: &AtomicBool, task: &crate::activity::TaskHandle) -> std::result::Result<usize, Failure> {
+        let other = |e: String| Failure::Other(e);
+        let staging = dir.join(STAGING);
+        std::fs::create_dir_all(&staging).map_err(|e| other(format!("could not create {}: {e}", staging.display())))?;
+        let fetched = source.files.iter().try_for_each(|f| get(f, &source.base, &staging, cancel, task));
+        let unpacked = fetched.and_then(|()| {
+            let [zip, states, countries] = &source.files;
+            let read = |name: &str| std::fs::read(staging.join(name)).map_err(|e| other(e.to_string()));
+            let cities = localphoto_geocode::unzip::extract(&read(&zip.0)?, GEONAMES_FILES[0], MAX_TEXT).map_err(|e| other(e.to_string()))?;
+            let places = GeoNames::parse(&String::from_utf8_lossy(&cities), None, None).len();
+            if places == 0 {
+                return Err(other("the downloaded place list is empty".into()));
             }
+            Ok((places, cities, read(&states.0)?, read(&countries.0)?))
+        });
+        // nothing of a download is left behind, whether it worked or not: the files this download put there (never
+        // anything else in a folder the caller named), then the folder if that emptied it
+        for (name, _, _) in &source.files {
             let _ = std::fs::remove_file(staging.join(name));
+            let _ = std::fs::remove_file(staging.join(format!("{name}.part")));
         }
-        write(GEONAMES_FILES[0], &cities)?;
         let _ = std::fs::remove_dir(&staging);
+        let (places, cities, states, countries) = unpacked?;
+        // each file is written whole beside its place and renamed over it, the cities list last: what marks the place
+        // names as present is never a half-written file
+        let write = |name: &str, data: &[u8]| {
+            let tmp = dir.join(format!("{name}.tmp"));
+            std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, dir.join(name))).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                other(format!("could not save {name}: {e}"))
+            })
+        };
+        write(GEONAMES_FILES[1], &states)?;
+        write(GEONAMES_FILES[2], &countries)?;
+        write(GEONAMES_FILES[0], &cities)?;
         Ok(places)
-    }
-
-    /// A download base: https, or plain http to this machine's loopback address only (a test
-    /// server), with nothing but a port or path after the host, so `http://127.0.0.1.example.com/`
-    /// is refused.
-    pub(super) fn base_allowed(base: &str) -> bool {
-        base.starts_with("https://")
-            || base.strip_prefix("http://127.0.0.1").is_some_and(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with('/'))
     }
 
     /// `metadata.downloadPlaceNames`: starts a background download (shown in the activity stack, cancellable).
     pub(super) fn start(s: &mut Session, p: &Value) -> Result<Value> {
         const C: &str = "metadata.downloadPlaceNames";
         let dir = dataset_dir(p).ok_or_else(|| bad(C, "no settings folder: give `dataset`"))?;
-        let base = str_param(p, "base").unwrap_or(GEONAMES_BASE).to_string();
-        if !base_allowed(&base) {
-            return Err(bad(C, "`base` must be an https:// address"));
+        // the address is not the caller's to choose
+        if p.get("base").is_some_and(|b| !b.is_null()) {
+            return Err(bad(
+                C,
+                "`base` is not accepted: the place names are downloaded from Local Photo's own release only (put files from elsewhere in the folder yourself)",
+            ));
         }
+        let source = s.place_names.source.clone();
         let shared = s.place_names.shared.clone();
         {
             let mut sh = s.place_names.lock();
@@ -262,11 +319,11 @@ mod download {
         let spawned = std::thread::Builder::new().name("place-names-download".into()).spawn(move || {
             // the activity row goes when the thread ends, however it ends
             let _task = task;
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&base, &thread_dir, &cancel, &handle)));
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&source, &thread_dir, &cancel, &handle)));
             let outcome = match outcome {
                 Ok(Ok(n)) => DownloadOutcome::Done(n),
                 _ if cancel.load(std::sync::atomic::Ordering::Relaxed) => DownloadOutcome::Cancelled,
-                Ok(Err(e)) => DownloadOutcome::Failed(format!("Could not download the place names: {e}. Check the connection and try again.")),
+                Ok(Err(e)) => DownloadOutcome::Failed(e.message()),
                 Err(_) => DownloadOutcome::Failed("The place names download stopped unexpectedly. Try again.".into()),
             };
             if let DownloadOutcome::Failed(e) = &outcome {
@@ -281,7 +338,7 @@ mod download {
             shared.lock().unwrap_or_else(PoisonError::into_inner).running = false;
             return Err(bad(C, format!("could not start the download: {e}")));
         }
-        Ok(json!({"started": true, "path": dir, "attribution": GEONAMES_ATTRIBUTION}))
+        Ok(json!({"started": true, "path": dir, "attribution": GEONAMES_ATTRIBUTION, "from": localphoto_fetch::assets::HOST}))
     }
 }
 
@@ -297,14 +354,14 @@ pub fn specs() -> Vec<CommandSpec> {
             has_selection,
             reverse
         ),
-        cmd!(query "metadata.placeNamesStatus", "Place Names Status", [], None, "{dataset?: folder} → {downloaded, bytes, path, attribution, source}", always, status),
+        cmd!(query "metadata.placeNamesStatus", "Place Names Status", [], None, "{dataset?: folder} → {downloaded, bytes, path, attribution, source, snapshot} — `source` is the address the place names are downloaded from (Local Photo's own release) and `snapshot` the day that copy of the GeoNames dump was taken", always, status),
     ];
     v.push(cmd!(
         "metadata.downloadPlaceNames",
         "Download Place Names (GeoNames)",
         ["Photo"],
         None,
-        "{dataset?: folder} → {started, path, attribution} — downloads the GeoNames cities list (CC-BY 4.0, ~3 MB, from download.geonames.org) in the background for Fill Location from GPS; no photo data is sent",
+        "{dataset?: folder} → {started, path, attribution, from} — downloads the GeoNames cities list (CC-BY 4.0, ~3.5 MB) in the background for Fill Location from GPS, from Local Photo's own release assets and nowhere else, each file checked against a pinned SHA-256; no photo data is sent",
         always,
         download::start
     ));
@@ -425,13 +482,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A local HTTP server; the first path segment picks the behaviour: `good` (the synthetic dump), `garbage` (a zip
-    /// that isn't one), `short` (the body ends before its Content-Length), anything else 404.
+    const STATES: &str = "FR.11\tÎle-de-France\nGB.ENG\tEngland\n";
+    const COUNTRIES: &str = "#c\nFR\tFRA\t250\tFR\tFrance\nGB\tGBR\t826\tUK\tUnited Kingdom\n";
+
+    /// The synthetic dump's three files as they are served: (name, bytes).
+    fn dump() -> [(&'static str, Vec<u8>); 3] {
+        [
+            (localphoto_geocode::GEONAMES_ZIP, localphoto_geocode::unzip::make(GEONAMES_FILES[0], CITIES.as_bytes())),
+            (GEONAMES_FILES[1], STATES.as_bytes().to_vec()),
+            (GEONAMES_FILES[2], COUNTRIES.as_bytes().to_vec()),
+        ]
+    }
+
+    /// A local HTTP server; the first path segment picks the behaviour: `good` (the synthetic dump), `swapped` (the
+    /// cities list is another one of the same size), `short` (a body that ends before its Content-Length), anything
+    /// else 404.
     fn serve() -> String {
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
-        let zip = localphoto_geocode::unzip::make(GEONAMES_FILES[0], CITIES.as_bytes());
         std::thread::spawn(move || {
             for conn in l.incoming() {
                 let Ok(mut c) = conn else { continue };
@@ -445,11 +514,14 @@ mod tests {
                     }
                 }
                 let path = line.split(' ').nth(1).unwrap_or("").to_string();
-                let (status, body, len): (&str, Vec<u8>, Option<usize>) = match (path.split('/').nth(1).unwrap_or(""), path.ends_with(".zip")) {
-                    ("good", true) => ("200 OK", zip.clone(), None),
-                    ("good", false) if path.contains("countryInfo") => ("200 OK", b"FR\tFRA\t250\tFR\tFrance\n".to_vec(), None),
-                    ("garbage", true) => ("200 OK", b"<html>not a zip</html>".to_vec(), None),
-                    ("short", true) => ("200 OK", zip[..zip.len() / 2].to_vec(), Some(zip.len())),
+                let (kind, name) = (path.split('/').nth(1).unwrap_or(""), path.rsplit('/').next().unwrap_or(""));
+                let file = dump().into_iter().find(|(n, _)| *n == name).map(|(_, b)| b);
+                let (status, body, len): (&str, Vec<u8>, Option<usize>) = match (kind, file) {
+                    ("good", Some(b)) => ("200 OK", b, None),
+                    // the right size and the wrong content
+                    ("swapped", Some(b)) if name.ends_with(".zip") => ("200 OK", b.iter().map(|x| x ^ 1).collect(), None),
+                    ("swapped", Some(b)) => ("200 OK", b, None),
+                    ("short", Some(b)) => ("200 OK", b[..b.len() / 2].to_vec(), Some(b.len())),
                     _ => ("404 Not Found", b"nope".to_vec(), None),
                 };
                 let n = len.unwrap_or(body.len());
@@ -460,8 +532,14 @@ mod tests {
         format!("http://127.0.0.1:{port}")
     }
 
-    fn download(s: &mut Session, base: &str, dir: &Path) -> DownloadOutcome {
-        s.execute("metadata.downloadPlaceNames", &json!({"dataset": dir, "base": base})).unwrap();
+    /// The synthetic dump under `base`, pinned the way the real one is.
+    fn source(base: String) -> Source {
+        Source { base, files: dump().map(|(name, bytes)| (name.to_string(), bytes.len() as u64, localphoto_faces::hash::sha256_hex(&bytes))) }
+    }
+
+    fn download(s: &mut Session, base: String, dir: &Path) -> DownloadOutcome {
+        s.place_names.source = source(base);
+        s.execute("metadata.downloadPlaceNames", &json!({"dataset": dir})).unwrap();
         assert!(s.place_names.downloading() || s.place_names.lock().unreported.is_some());
         let started = std::time::Instant::now();
         loop {
@@ -485,36 +563,60 @@ mod tests {
         let base = serve();
         let dir = std::env::temp_dir().join(format!("localphoto-geocode-dl-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(s.execute("metadata.downloadPlaceNames", &json!({"dataset": dir, "base": "http://example.com/"})).is_err());
 
-        for bad in ["missing", "garbage", "short"] {
-            let o = download(&mut s, &format!("{base}/{bad}/"), &dir);
+        // something of the user's own in the folder, even under the staging folder's name, is never touched
+        let theirs = dir.join(download::STAGING).join("keep.txt");
+        std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+        std::fs::write(&theirs, "mine").unwrap();
+        for (bad, says) in [("missing", "not published yet"), ("swapped", "damaged or not the official one"), ("short", "try again")] {
+            let o = download(&mut s, format!("{base}/{bad}"), &dir);
             let DownloadOutcome::Failed(e) = o else { panic!("{bad}: {o:?}") };
-            assert!(e.contains("try again"), "{bad}: {e}");
+            assert!(e.contains(says), "{bad}: {e}");
             let st = s.execute("metadata.placeNamesStatus", &json!({"dataset": dir})).unwrap();
             assert_eq!((st["downloaded"].as_bool(), st["lastDownload"].as_str()), (Some(false), Some("failed")), "{bad}: {st}");
             assert_eq!(st["lastError"].as_str(), Some(e.as_str()));
             assert!(s.place_names.take_outcome().is_none(), "reported once");
+            // a failed download leaves no file: nothing unchecked can be read as place names later
+            let left: Vec<_> = std::fs::read_dir(&dir).map(|r| r.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+            assert_eq!(left, [std::ffi::OsString::from(download::STAGING)], "{bad}");
+            assert_eq!(std::fs::read_dir(dir.join(download::STAGING)).unwrap().count(), 1, "{bad}: only the user's file");
         }
 
-        assert_eq!(download(&mut s, &format!("{base}/good/"), &dir), DownloadOutcome::Done(2));
+        assert_eq!(download(&mut s, format!("{base}/good"), &dir), DownloadOutcome::Done(2));
         let st = s.execute("metadata.placeNamesStatus", &json!({"dataset": dir})).unwrap();
         assert_eq!((st["downloaded"].as_bool(), st["lastError"].is_null(), st["lastDownload"]["places"].as_u64()), (Some(true), true, Some(2)));
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "mine", "the user's file is still there");
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [download::STAGING, GEONAMES_FILES[1], GEONAMES_FILES[0], GEONAMES_FILES[2]], "no temporary file is left");
         set_gps(&mut s, ids[0], Some((48.86, 2.34)), "");
         s.execute("metadata.reverseGeocode", &json!({"ids": [ids[0].0], "dataset": dir})).unwrap();
         let m = s.catalog.photo(ids[0]).unwrap().meta.clone();
-        // admin1 was a 404 (optional): the state stays blank, the rest is filled
-        assert_eq!((m.city.as_str(), m.state.as_str(), m.country.as_str()), ("Paris", "", "France"));
+        assert_eq!((m.city.as_str(), m.state.as_str(), m.country.as_str()), ("Paris", "Île-de-France", "France"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The place names come from Local Photo's own release and from nowhere else: the address is built from the one
+    /// constant, every file is pinned, and no caller can name another address.
     #[test]
-    fn download_base_is_https_or_loopback_only() {
-        assert!(download::base_allowed("https://download.geonames.org/export/dump/"));
-        assert!(download::base_allowed("http://127.0.0.1:8080"));
-        assert!(download::base_allowed("http://127.0.0.1/dump"));
-        assert!(!download::base_allowed("http://127.0.0.1.example.com/"));
-        assert!(!download::base_allowed("http://127.0.0.1@example.com/"));
-        assert!(!download::base_allowed("http://download.geonames.org/"));
+    fn the_download_address_is_our_own_release_and_not_the_callers_to_choose() {
+        let ours = Source::default();
+        assert!(localphoto_fetch::assets::is_ours(&format!("{}/{}", ours.base, ours.files[0].0)), "{}", ours.base);
+        assert!(!ours.base.contains("geonames.org"));
+        for (name, size, sha256) in &ours.files {
+            assert!(*size > 0 && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{name}");
+        }
+        assert_eq!(ours.files[0].0, localphoto_geocode::GEONAMES_ZIP);
+        let mut s = Session::with_demo();
+        assert_eq!(s.place_names.source, ours, "a session starts with the built-in source");
+        let dir = std::env::temp_dir().join(format!("localphoto-geocode-base-{}", std::process::id()));
+        for base in [json!("https://download.geonames.org/export/dump/"), json!("http://127.0.0.1:1/"), json!(7)] {
+            let e = s.execute("metadata.downloadPlaceNames", &json!({"dataset": dir, "base": base})).unwrap_err();
+            assert!(e.to_string().contains("own release"), "{e}");
+            assert!(!s.place_names.download_started(), "nothing was started");
+        }
+        let st = s.execute("metadata.placeNamesStatus", &json!({"dataset": dir})).unwrap();
+        assert_eq!(st["source"].as_str(), Some(ours.base.as_str()));
+        assert!(!dir.exists(), "a refused download creates nothing");
     }
 }

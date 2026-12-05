@@ -75,9 +75,9 @@ No AI feature needs an account, and no weights ship with the app. Each piece is 
 - **AI Denoise.** A model you install from a file (Settings → AI Denoise). The default build offers no
   download; a pinned RawNIND download exists only in builds compiled with the `rawnind-model` feature,
   and those weights are GPL-3.0.
-- **Faces.** Detection (YuNet) and recognition (SFace, or the larger AuraFace) are optional downloads
-  you start yourself after reading each model's terms; you can also install a model from a file. The
-  face names already in the files need none of them.
+- **Faces.** Detection (YuNet) and recognition (AuraFace) are optional downloads you start yourself
+  after reading each model's terms; any other recogniser, the smaller SFace included, you install
+  from a file. The face names already in the files need none of them.
 
 Details: [docs/ai-masks.md](docs/ai-masks.md), [docs/denoise.md](docs/denoise.md),
 [docs/faces.md](docs/faces.md).
@@ -88,11 +88,12 @@ Details: [docs/ai-masks.md](docs/ai-masks.md), [docs/denoise.md](docs/denoise.md
 - On start the app asks GitHub whether a newer release exists, and downloads it only if you accept.
   "Check for updates at startup" in Settings turns that off; Help ▸ Check for Updates… still runs one.
 - Everything else that uses the network is a download you ask for (some are offered the first time
-  you use a feature): the face models (GitHub and Hugging Face), SAM 3 (you download it yourself or
-  from a mirror you configure; the app ships no download location), the GeoNames place names used to
-  turn GPS coordinates into place names (`download.geonames.org`), and, only in builds compiled with
-  the `rawnind-model` feature, a denoise model. Each model's manifest pins a size and a SHA-256 that
-  the download is checked against, where one is known.
+  you use a feature): the YuNet and AuraFace face models, the GeoNames place names used to turn GPS
+  coordinates into place names, and, only in builds compiled with the `rawnind-model` feature, a
+  denoise model. All of these come from this repository's own release assets, each checked against a
+  size and a SHA-256 written in the code; no third-party server is contacted. SAM 3 and the SFace
+  recogniser are not mirrored: you get the files yourself (for SAM 3, also from a mirror you
+  configure). Details: [docs/downloads.md](docs/downloads.md).
 - No account, analytics or crash reporting.
 
 Security notes, all checkable in this repository:

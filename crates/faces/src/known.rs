@@ -29,7 +29,7 @@ pub fn yunet() -> ModelManifest {
             "MIT",
             Commercial::Yes,
             "https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE",
-            "MIT licence, copyright Shiqi Yu. A separate opt-in download.",
+            "MIT licence, copyright (c) 2020 Shiqi Yu. A separate opt-in download.",
         ),
         source: Some("https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet".into()),
         sha256: Some(YUNET_SHA256.into()),
@@ -57,7 +57,7 @@ pub fn sface() -> ModelManifest {
             "Apache-2.0 (as labelled by OpenCV Zoo)",
             Commercial::Unknown,
             "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface",
-            "Labelled Apache-2.0, but what it was trained on is not documented, and two questions about commercial use (opencv_zoo issues 313 and 318) are unanswered. Fine to try for yourself; do not redistribute.",
+            "Labelled Apache-2.0, but what it was trained on is not documented, and two questions about commercial use (opencv_zoo issues 313 and 318) are unanswered. Local Photo does not pass this file on: get it from OpenCV Zoo and add it yourself. Fine to try for yourself; do not redistribute.",
         ),
         source: Some("https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface".into()),
         sha256: Some(SFACE_SHA256.into()),
@@ -105,8 +105,9 @@ pub fn lookup(sha256: &str) -> Option<ModelManifest> {
     all().into_iter().find(|m| m.sha256.as_deref() == Some(sha256))
 }
 
-/// Where the user's "Download" button fetches a model from. The URL is pinned to a commit of the model's own
-/// repository, and what arrives is checked against the manifest's size and SHA-256 before anything uses it.
+/// Where the user's "Download" button fetches a model from: an asset of one of Local Photo's own releases (or, for a
+/// model of the user's `catalog.json`, the address they wrote there). What arrives is checked against the manifest's
+/// size and SHA-256 before anything uses it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Download {
     pub id: String,
@@ -117,30 +118,31 @@ pub struct Download {
     pub sha256: String,
 }
 
-/// Pinned download addresses by model id. Only models whose terms allow us to point at them are here: a model
-/// that is marked non-commercial is never offered for download (the user brings the file themselves).
-const SOURCES: &[(&str, &str, &str)] = &[
-    (
-        YUNET_ID,
-        "https://github.com/opencv/opencv_zoo/raw/25f423d0e04c31a17254620e58febd7386da523b/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
-        "face_detection_yunet_2023mar.onnx",
-    ),
-    (
-        "sface-2021dec",
-        "https://github.com/opencv/opencv_zoo/raw/25f423d0e04c31a17254620e58febd7386da523b/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
-        "face_recognition_sface_2021dec.onnx",
-    ),
-    ("auraface-v1", "https://huggingface.co/fal/AuraFace-v1/resolve/af6d057c9b0ec4071d4c49c80e3539258798b609/glintr100.onnx", "glintr100.onnx"),
-];
+/// The release of Local Photo's own repository that holds the face models (see `docs/downloads.md`).
+pub const ASSETS_RELEASE: &str = "assets-1";
 
-/// How to download the model with this id, if Local Photo offers to.
-pub fn download(id: &str) -> Option<Download> {
-    let (_, url, file_name) = SOURCES.iter().find(|(i, _, _)| *i == id)?;
+/// The models Local Photo mirrors, by id: (id, release tag, asset name). Only a model whose licence lets the project
+/// redistribute it is here, under its original file name. SFace is not: its weights are labelled Apache-2.0, but with
+/// its training data undocumented and the questions about it unanswered the project does not pass it on; the user
+/// gets the file from OpenCV Zoo and adds it. A model marked non-commercial is never offered either.
+const ASSETS: &[(&str, &str, &str)] =
+    &[(YUNET_ID, ASSETS_RELEASE, "face_detection_yunet_2023mar.onnx"), ("auraface-v1", ASSETS_RELEASE, "glintr100.onnx")];
+
+/// How to download the model with this id, if Local Photo offers to. `releases` is the address Local Photo's release
+/// assets live under (`localphoto_fetch::assets::RELEASES`): the file is at `<releases>/<release tag>/<asset name>`.
+pub fn download(id: &str, releases: &str) -> Option<Download> {
+    let (_, release, file_name) = ASSETS.iter().find(|(i, _, _)| *i == id)?;
     let m = all().into_iter().find(|m| m.id == id)?;
     if m.licence.commercial == Commercial::No {
         return None;
     }
-    Some(Download { id: m.id, url: (*url).into(), file_name: (*file_name).into(), size_bytes: m.size_bytes?, sha256: m.sha256? })
+    Some(Download {
+        id: m.id,
+        url: format!("{releases}/{release}/{file_name}"),
+        file_name: (*file_name).into(),
+        size_bytes: m.size_bytes?,
+        sha256: m.sha256?,
+    })
 }
 
 /// "github.com" for a download address: what the user is told the file comes from.
@@ -190,27 +192,28 @@ mod tests {
     }
 
     #[test]
-    fn downloads_are_pinned_checked_and_only_for_models_we_may_point_at() {
+    fn downloads_are_pinned_checked_and_only_from_our_own_releases() {
+        const RELEASES: &str = "https://example.test/releases/download";
         for m in all() {
-            let Some(d) = download(&m.id) else { continue };
-            assert!(d.url.starts_with("https://"), "{}: https only", d.id);
-            assert!(!d.url.contains("/main/") && !d.url.contains("/master/"), "{}: pinned to a commit, not a branch", d.id);
+            let Some(d) = download(&m.id, RELEASES) else { continue };
+            assert_eq!(d.url, format!("{RELEASES}/{ASSETS_RELEASE}/{}", d.file_name), "{}: an asset of our release, under the file's own name", d.id);
             assert!(d.file_name.ends_with(".onnx") && !d.file_name.contains(['/', '\\']), "{}", d.file_name);
-            assert!(d.url.ends_with(&format!("/{}", d.file_name)), "{}: the address ends in the file's name", d.id);
             assert!(d.base().starts_with("https://") && !d.base().ends_with('/') && !d.base().ends_with(".onnx"), "{}", d.base());
             assert_eq!((Some(d.size_bytes), Some(d.sha256.as_str())), (m.size_bytes, m.sha256.as_deref()), "{}", d.id);
             assert!(m.licence.commercial != Commercial::No, "{} is non-commercial and must not be offered", d.id);
+            assert_eq!(d.host(), "example.test");
         }
-        assert_eq!(download("yunet-2023mar").map(|d| d.host().to_string()).as_deref(), Some("github.com"));
-        assert_eq!(download("sface-2021dec").map(|d| host(&d.url).to_string()).as_deref(), Some("github.com"));
-        assert_eq!(download("auraface-v1").map(|d| host(&d.url).to_string()).as_deref(), Some("huggingface.co"));
+        assert!(download("yunet-2023mar", RELEASES).is_some() && download("auraface-v1", RELEASES).is_some());
+        // SFace is not mirrored: the user brings the file
+        assert!(download("sface-2021dec", RELEASES).is_none());
         // unknown ids and path tricks have nothing to download
-        for id in ["nope", "", "../sface-2021dec", "SFACE-2021DEC"] {
-            assert!(download(id).is_none(), "{id}");
+        for id in ["nope", "", "../yunet-2023mar", "YUNET-2023MAR"] {
+            assert!(download(id, RELEASES).is_none(), "{id}");
         }
-        // every address in the table belongs to a known model
-        for (id, _, _) in SOURCES {
+        // every asset belongs to a known model, and no address of the models' first publishers is left
+        for (id, release, file) in ASSETS {
             assert!(all().iter().any(|m| m.id == *id), "{id}");
+            assert!(!release.is_empty() && !release.contains('/') && !file.contains('/'), "{id}");
         }
     }
 

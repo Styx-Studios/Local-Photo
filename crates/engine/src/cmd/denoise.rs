@@ -53,7 +53,7 @@ fn row(m: &DenoiserManifest, download_host: Option<String>, installed: bool, sel
 }
 
 fn host_of(k: &Known) -> Option<String> {
-    k.download.as_ref().map(|d| localphoto_denoise::known::host(&d.url).to_string())
+    k.download(localphoto_fetch::assets::RELEASES).map(|d| localphoto_denoise::known::host(&d.url).to_string())
 }
 
 fn list(s: &mut Session, _: &Value) -> Result<Value> {
@@ -110,7 +110,7 @@ fn identify(path: &Path, c: &str, sha_known: Option<&str>) -> Result<Source> {
     };
     let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // an archive Local Photo knows (the file darktable publishes the model in)
-    if let Some(k) = known::all().into_iter().find(|k| k.download.as_ref().is_some_and(|d| d.sha256 == sha256)) {
+    if let Some(k) = known::all().into_iter().find(|k| k.asset.is_some_and(|a| a.sha256 == sha256)) {
         return Ok(Source { manifest: k.manifest, entry: k.entry, file_name });
     }
     // the `.onnx` of a known model
@@ -417,7 +417,9 @@ fn download(s: &mut Session, p: &Value) -> Result<Value> {
     let id = str_param(p, "id").ok_or_else(|| bad(C, "missing `id`"))?;
     let dir = models_dir(s, C)?;
     let k = known::find(id).ok_or_else(|| bad(C, "Local Photo has no download for that model: get the file from its page, then add it"))?;
-    let spec = k.download.clone().ok_or_else(|| bad(C, "Local Photo has no download for that model: get the file from its page, then add it"))?;
+    let spec = k
+        .download(localphoto_fetch::assets::RELEASES)
+        .ok_or_else(|| bad(C, "Local Photo has no download for that model: get the file from its page, then add it"))?;
     if !cfg!(feature = "denoise") {
         return Err(bad(C, "this build cannot run denoise models, so there is nothing to download for it"));
     }

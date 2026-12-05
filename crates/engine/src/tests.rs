@@ -466,7 +466,7 @@ fn command_sweep() {
     for c in command_specs() {
         assert!(ids.insert(c.id), "duplicate {}", c.id);
         assert!(!c.label.is_empty() && !c.params.is_empty(), "{}", c.id);
-        // empty params make this one download from download.geonames.org into the real settings folder; its own tests run it against a loopback server
+        // empty params make this one download from Local Photo's release into the real settings folder; its own tests run it against a loopback server
         if c.id == "metadata.downloadPlaceNames" {
             continue;
         }

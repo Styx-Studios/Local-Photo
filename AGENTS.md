@@ -47,6 +47,10 @@ changing anything:** the rules below are the summary, not the whole.
 - **No git sources:** no dependency may point to `git+` (CI checks this; applies to the root
   `Cargo.lock` and to the one in `libs/craft-libs`). Everything comes from crates.io (pinned by the lock) or from
   `libs/` (vendored).
+- **Downloads at run time:** a model or data file the app fetches by itself comes only from an asset
+  of this repository's own releases, built from the one constant `RELEASES` in
+  `crates/fetch/src/assets.rs`, with its size and SHA-256 pinned in the code, and only on the user's
+  request. No third-party address, no fallback to one. What is mirrored and why: `docs/downloads.md`.
 - **Disk:** on the maintainer's workstation the `target/` policy of `dev-notes` (`MEMORY.md` §4) applies; elsewhere, `cargo clean` when done.
 
 ## Structure

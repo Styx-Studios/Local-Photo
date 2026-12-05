@@ -37,10 +37,27 @@ The port was modified by the Local Photo contributors (2026): translated from Py
 Rust on candle and restructured; each ported file says so. Because of this, crates/segment is
 licensed under the Apache License 2.0 only (LICENSE-APACHE), not under the MIT option.
 
-The SAM 3 weights are not part of Local Photo and are never distributed with it. A user downloads
-the facebook/sam3 checkpoint only when they choose to (in the app, or by hand), under Meta's SAM
-License (https://github.com/facebookresearch/sam3/blob/main/LICENSE), a separate, non-OSI
-licence. See docs/ai-masks.md.
+The SAM 3 weights are not part of Local Photo and are never distributed with it or mirrored by
+it. A user downloads the facebook/sam3 checkpoint only when they choose to (by hand, or in the app
+from a location they configured), under Meta's SAM License
+(https://github.com/facebookresearch/sam3/blob/main/LICENSE), a separate, non-OSI licence. See
+docs/ai-masks.md.
+
+Files offered as downloads (docs/downloads.md). None of these is part of the Local Photo packages.
+On the user's request the app downloads them from the assets of this repository's own releases
+(https://github.com/Styx-Studios/Local-Photo/releases), where each is an unchanged copy of the
+file its authors published, kept beside its licence text:
+
+- YuNet face detector (face_detection_yunet_2023mar.onnx), from OpenCV Zoo
+  (https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet).
+  Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>. MIT License.
+- AuraFace v1 face recogniser (glintr100.onnx), by fal (https://huggingface.co/fal/AuraFace-v1).
+  Apache License 2.0.
+- GeoNames place names (cities15000.zip, admin1CodesASCII.txt, countryInfo.txt), the dump of
+  2026-12-05 (https://download.geonames.org/export/dump/), unmodified. GeoNames, geonames.org.
+  Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- Only for builds with the rawnind-model feature: RawNIND UtNet2 (rawdenoise-nind.dtmodel), as
+  published by darktable-ai (release-5.6.0). GNU General Public License v3; see below.
 
 AI denoise weights are not part of Local Photo and are never distributed with it.
 The default build offers user-supplied models only. The optional rawnind-model
@@ -60,12 +77,9 @@ Noto Sans Devanagari), under the SIL Open Font License 1.1. The opt-in LXGW WenK
 (fonts/simplified-chinese-manifest.txt in craft-fonts) is not embedded. Release packages include each font's licence as OFL-<family>.txt; Windows
 installers include their texts in FONT-LICENCES.txt.
 
-Place names for reverse geocoding (Photo > Fill Location from GPS) are not part of Local Photo and
-are never distributed with it. On the user's request (Photo > Download Place Names) the app
-downloads cities15000.zip, admin1CodesASCII.txt and countryInfo.txt from GeoNames
-(https://download.geonames.org/export/dump/) into the settings folder. GeoNames data is licensed
-under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/);
-attribution: "GeoNames, geonames.org". The lookup code (crates/geocode) is our own.
+Place names for reverse geocoding (Photo > Fill Location from GPS) are not part of the Local Photo
+packages. On the user's request (Photo > Download Place Names) the app downloads the three GeoNames
+files listed above into the settings folder. The lookup code (crates/geocode) is our own.
 
 
 epaint_default_fonts, the egui default-font crate Local Photo builds with, also bundles Hack Regular

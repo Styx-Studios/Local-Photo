@@ -115,9 +115,10 @@ fn catalog_manifests(s: &Session) -> Vec<ModelManifest> {
     s.face_catalog.entries.iter().map(|e| e.manifest.clone()).collect()
 }
 
-/// How to fetch a model: the built-in address, or the one in the user's catalog.
+/// How to fetch a model: Local Photo's own release asset, or the address in the user's catalog.
 fn download_spec(s: &Session, id: &str) -> Option<known::Download> {
-    known::download(id).or_else(|| s.face_catalog.entries.iter().find(|e| e.manifest.id == id).and_then(catalog::Entry::download))
+    known::download(id, localphoto_fetch::assets::RELEASES)
+        .or_else(|| s.face_catalog.entries.iter().find(|e| e.manifest.id == id).and_then(catalog::Entry::download))
 }
 
 fn row(s: &Session, m: &ModelManifest, installed: bool, selected: bool, accepted: &Value) -> Value {

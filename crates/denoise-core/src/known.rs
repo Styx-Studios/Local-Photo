@@ -13,8 +13,9 @@ use crate::manifest::{Domain, Gain};
 /// A known model, and how to get it.
 pub struct Known {
     pub manifest: DenoiserManifest,
-    /// What to fetch (an archive or the `.onnx` itself); `None` when the user must bring the file.
-    pub download: Option<Download>,
+    /// What to fetch (an archive or the `.onnx` itself), as an asset of one of Local Photo's own releases; `None`
+    /// when the user must bring the file.
+    pub asset: Option<Asset>,
     /// The `.onnx` inside the downloaded archive (`None`: the download is the `.onnx`).
     pub entry: Option<&'static str>,
 }
@@ -47,14 +48,14 @@ fn rawnind_bayer() -> Known {
         overlap: 64,
         gain: Gain::MatchMean { nominal: 1.0e6, max_deviation: 0.05 },
     };
-    let download = Download {
-        id: manifest.id.clone(),
-        url: "https://github.com/darktable-org/darktable-ai/releases/download/release-5.6.0/rawdenoise-nind.dtmodel".into(),
-        file_name: "rawdenoise-nind.dtmodel".into(),
+    // the file darktable-ai published as release-5.6.0, mirrored unchanged (with the GPL text and where its source is)
+    let asset = Asset {
+        release: "assets-1",
+        file: "rawdenoise-nind.dtmodel",
         size_bytes: 57_700_134,
-        sha256: "d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af".into(),
+        sha256: "d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af",
     };
-    Known { manifest, download: Some(download), entry: Some("model_bayer.onnx") }
+    Known { manifest, asset: Some(asset), entry: Some("model_bayer.onnx") }
 }
 
 /// Every model Local Photo knows.
@@ -85,7 +86,7 @@ mod tests {
     use crate::manifest::validate;
 
     #[test]
-    fn known_models_are_valid_unique_and_downloaded_over_https() {
+    fn known_models_are_valid_unique_and_downloaded_from_our_releases() {
         let all = all();
         assert_eq!(all.is_empty(), !cfg!(feature = "rawnind-model"));
         validate(&rawnind_bayer().manifest).unwrap();
@@ -93,23 +94,55 @@ mod tests {
             validate(&k.manifest).unwrap();
             assert!(all.iter().skip(i + 1).all(|o| o.manifest.id != k.manifest.id), "unique ids");
             assert!(!k.manifest.licence.name.is_empty() && !k.manifest.licence.notice.is_empty(), "terms are shown before use");
-            if let Some(d) = &k.download {
+            if let Some(d) = k.download("https://example.test/releases/download") {
                 assert_eq!(d.id, k.manifest.id);
-                assert!(d.url.starts_with("https://") && d.sha256.len() == 64 && d.size_bytes > 0);
+                // an asset of our own release, and nothing else
+                assert_eq!(d.url, format!("https://example.test/releases/download/assets-1/{}", d.file_name));
+                assert!(d.sha256.len() == 64 && d.size_bytes > 0);
                 // a name that cannot leave the staging folder
                 assert!(!d.file_name.contains(['/', '\\']) && !d.file_name.starts_with('.'));
             }
             // a model that may not be used commercially is never offered for download
             if k.manifest.licence.commercial == Commercial::No {
-                assert!(k.download.is_none(), "{}", k.manifest.id);
+                assert!(k.asset.is_none(), "{}", k.manifest.id);
             }
         }
+        // the one model with a download (checked whether or not this build offers it): an asset of our own release,
+        // the file darktable-ai published, pinned
+        let d = rawnind_bayer().download("https://example.test/releases/download").unwrap();
+        assert_eq!(d.url, "https://example.test/releases/download/assets-1/rawdenoise-nind.dtmodel");
+        assert_eq!((d.size_bytes, d.sha256.as_str()), (57_700_134, "d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af"));
         assert_eq!(find("rawnind-bayer").is_some(), cfg!(feature = "rawnind-model"));
         assert!(find("nothing").is_none());
         assert_eq!(
             by_sha256("da27509dab6a2915da67e988acd86cf71f9d5bbc8d1aa0ed32933578a887b901").map(|m| m.id),
             if cfg!(feature = "rawnind-model") { Some("rawnind-bayer".into()) } else { None }
         );
+    }
+}
+
+/// A file held by one of Local Photo's own releases: the release's tag and the asset's name, with what it is checked
+/// against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Asset {
+    pub release: &'static str,
+    pub file: &'static str,
+    pub size_bytes: u64,
+    pub sha256: &'static str,
+}
+
+impl Known {
+    /// How to download this model, if Local Photo offers to. `releases` is the address Local Photo's release assets
+    /// live under (`localphoto_fetch::assets::RELEASES`): the file is at `<releases>/<release tag>/<asset name>`.
+    pub fn download(&self, releases: &str) -> Option<Download> {
+        let a = self.asset?;
+        Some(Download {
+            id: self.manifest.id.clone(),
+            url: format!("{releases}/{}/{}", a.release, a.file),
+            file_name: a.file.into(),
+            size_bytes: a.size_bytes,
+            sha256: a.sha256.into(),
+        })
     }
 }
 

@@ -18,7 +18,17 @@ pub const MAX_KM: f64 = 50.0;
 pub const GEONAMES_FILES: [&str; 3] = ["cities15000.txt", "admin1CodesASCII.txt", "countryInfo.txt"];
 /// The zip holding [`GEONAMES_FILES`]`[0]`.
 pub const GEONAMES_ZIP: &str = "cities15000.zip";
-pub const GEONAMES_BASE: &str = "https://download.geonames.org/export/dump/";
+/// The release of Local Photo's own repository that mirrors the GeoNames files (see `docs/downloads.md`). The engine
+/// downloads them from there and from nowhere else.
+pub const GEONAMES_RELEASE: &str = "assets-1";
+/// The day the mirrored files were taken from GeoNames' own dump (which changes daily, so it cannot be pinned).
+pub const GEONAMES_SNAPSHOT: &str = "2026-12-05";
+/// What is downloaded, unchanged from the dump of [`GEONAMES_SNAPSHOT`]: (asset name, size in bytes, SHA-256).
+pub const GEONAMES_ASSETS: [(&str, u64, &str); 3] = [
+    (GEONAMES_ZIP, 3_369_720, "dc0b8f107c077d7e87342071f951915737ca17fe904643994af4e68bc32268fc"),
+    ("admin1CodesASCII.txt", 151_571, "2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3"),
+    ("countryInfo.txt", 32_112, "79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04"),
+];
 pub const GEONAMES_ATTRIBUTION: &str = "Place names: GeoNames (geonames.org), CC-BY 4.0";
 /// Places kept from a dataset (cities15000 has ~33 000; cities500 ~200 000).
 const MAX_PLACES: usize = 2_000_000;

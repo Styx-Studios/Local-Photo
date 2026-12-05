@@ -44,9 +44,11 @@ does check is listed under "Agreement and regression coverage".
 1. A dialog shows the model's licence, whether commercial use is allowed, what it was trained on (or that this is not
    known) and which site the file comes from. **Download stays disabled until you tick "I have read these terms and
    accept them for my own use".** Nothing is fetched before that.
-2. Local Photo downloads the file from the model's own repository (GitHub for YuNet and SFace, Hugging Face for
-   AuraFace), at an address pinned to a commit, over https, in pure Rust (the `localphoto-fetch` crate: no `curl`, no
-   OpenSSL). An interrupted download resumes where it stopped.
+2. Local Photo downloads the file from its own release assets on GitHub (an unchanged copy of the file the model's
+   authors published; see [downloads.md](downloads.md)), over https, in pure Rust (the `localphoto-fetch` crate: no
+   `curl`, no OpenSSL). No third-party server is contacted. An interrupted download resumes where it stopped.
+   YuNet and AuraFace are offered this way. SFace is not mirrored: get `face_recognition_sface_2021dec.onnx` from
+   OpenCV Zoo and use **Add a model file…**.
 3. The file must match the model's recorded size and SHA-256, or it is thrown away. A file that matches is installed
    by itself. Nothing else is sent anywhere, and no token or account is involved.
 

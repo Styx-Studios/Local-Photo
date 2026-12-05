@@ -2,8 +2,10 @@
 //! resuming, checks, the pure-Rust HTTPS client) is the `localphoto-fetch` crate; this module
 //! says what SAM 3 needs and where it may come from.
 //!
-//! The weights are never part of Local Photo (SAM License, see docs/ai-masks.md); where they are
-//! downloaded from is configured by [`DEFAULT_MIRRORS`] and the user's own list.
+//! The weights are never part of Local Photo (SAM License, see docs/ai-masks.md), and Local Photo's
+//! own releases do not mirror them (docs/downloads.md says why): [`DEFAULT_MIRRORS`] is empty, so
+//! the app downloads them only from a location the user configured, or the user puts the files in
+//! the model folder.
 
 pub use localphoto_fetch::*;
 
@@ -12,10 +14,9 @@ use std::path::Path;
 /// The `facebook/sam3` checkpoint files [`crate::Sam3::load`] needs.
 ///
 /// `model.safetensors` is pinned to the official checkpoint (Hugging Face LFS SHA-256). The two
-/// tokenizer files are small text files without a pinned hash yet: they are only parsed by the
-/// tokenizer (never executed) and capped in size.
-// TODO(maintainer): pin `vocab.json` and `merges.txt` (size + SHA-256) when the files are
-// uploaded to Local Photo's CDN.
+/// tokenizer files are small text files without a pinned hash: they are only parsed by the
+/// tokenizer (never executed) and capped in size. They would be pinned too (size + SHA-256) the day
+/// Local Photo's releases held the model.
 pub const SAM3_FILES: &[FileSpec] = &[
     FileSpec { name: "vocab.json", size: None, sha256: None, max: 16 << 20 },
     FileSpec { name: "merges.txt", size: None, sha256: None, max: 16 << 20 },
@@ -30,15 +31,16 @@ pub const SAM3_FILES: &[FileSpec] = &[
 /// Size of the official `model.safetensors` (3.44 GB).
 pub const SAM3_WEIGHTS_SIZE: u64 = 3_439_938_512;
 
-/// Where Local Photo downloads the model from, in order: each is a base URL, and file `f` is at
-/// `<base>/<f>`. **Empty for now**: Local Photo has no download location of its own yet, so the
-/// in-app download needs the user's list (`LOCALPHOTO_SAM3_MIRRORS` or the mirrors file, see
-/// [`mirrors`] and docs/ai-masks.md) until this is filled in.
+/// Where Local Photo downloads the model from by itself, in order: each is a base URL, and file
+/// `f` is at `<base>/<f>`. **Empty**: nothing is built in, so the in-app download needs the user's
+/// own list (`LOCALPHOTO_SAM3_MIRRORS` or the mirrors file, see [`mirrors`] and docs/ai-masks.md).
 ///
-/// Hugging Face's `facebook/sam3` can't be a default: it is gated (each user must accept the
-/// SAM License there and download with their own token).
-// TODO(maintainer): add Local Photo's CDN locations (https, primary first), e.g.
-// "https://<cdn-host>/models/sam3/<revision>" — the files there must match `SAM3_FILES`.
+/// The only location that may ever be listed here is an asset of Local Photo's own releases
+/// (`localphoto_fetch::assets`), never a third party's server. The model is not mirrored there:
+/// the SAM License allows passing the weights on, but only under its own terms and with duties the
+/// distributor takes on, the checkpoint (3.4 GB) is larger than one release asset may be, and
+/// Hugging Face's `facebook/sam3` is gated (each user accepts the licence there and downloads with
+/// their own token). docs/downloads.md has the detail.
 pub const DEFAULT_MIRRORS: &[&str] = &[];
 
 /// Environment variable with extra mirrors (base URLs separated by commas, spaces or newlines),
@@ -75,5 +77,7 @@ mod tests {
         let m = mirrors(Some("https://a.example/x/"), Some(Path::new("/nonexistent/mirrors.txt")));
         assert_eq!(m.len(), 1 + DEFAULT_MIRRORS.len());
         assert!(no_mirrors_message().contains(MIRRORS_ENV));
+        // nothing is built in but Local Photo's own release assets (today: nothing at all)
+        assert!(DEFAULT_MIRRORS.iter().all(|m| localphoto_fetch::assets::is_ours(&format!("{m}/model.safetensors"))));
     }
 }

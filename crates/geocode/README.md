@@ -5,8 +5,10 @@ Offline reverse geocoding: a GPS position becomes Sublocation / City / State / C
 - **Data:** the GeoNames dump (<https://download.geonames.org/export/dump/>), licensed CC-BY 4.0
   (attribution: "GeoNames, geonames.org"). Nothing is bundled: the engine
   (`metadata.downloadPlaceNames`) downloads `cities15000.zip`, `admin1CodesASCII.txt` and
-  `countryInfo.txt` on the user's request into the settings folder. This crate only parses and
-  searches; it never touches the network.
+  `countryInfo.txt` on the user's request into the settings folder, from Local Photo's own release
+  assets (an unchanged copy of the dump of `GEONAMES_SNAPSHOT`, pinned here by size and SHA-256 in
+  `GEONAMES_ASSETS`; see `docs/downloads.md`). This crate only parses and searches; it never
+  touches the network.
 - **Lookup:** the nearest populated place within `MAX_KM` (great-circle distance), searched in the
   1° cells around the position, so one lookup looks at a few dozen places, not all of them.
 - **unzip:** just enough ZIP to read one file out of `cities15000.zip` (stored or deflated).

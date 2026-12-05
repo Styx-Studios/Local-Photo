@@ -18,7 +18,8 @@ An active slider gesture finishes before the pending action resumes.
 (override with `LOCALPHOTO_DENOISE_MODELS`). Settings provides **Install from file…**
 for a user-supplied ONNX file with a `denoise-model.json` beside it. The default build
 offers no model downloads. The separate `rawnind-model` Cargo feature enables the
-pinned RawNIND offer only when a release's model policy permits it.
+pinned RawNIND offer only when a release's model policy permits it; the file then
+comes from Local Photo's own release assets ([downloads.md](downloads.md)).
 Terms must be acknowledged before installation or
 download. Downloads use the shared pure-Rust `localphoto-fetch` client, with resume,
 progress, cancellation, size limits and SHA-256 verification.

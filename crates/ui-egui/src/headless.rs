@@ -1306,7 +1306,7 @@ mod tests {
         h.settle(SETTLE);
         h.step();
         let runtime = h.app.session.execute("faces.models.list", &json!({})).unwrap()["runtime"] == true;
-        let r = h.request("ui.clickWidget", json!({"id": "faces:download:sface-2021dec"}), t);
+        let r = h.request("ui.clickWidget", json!({"id": "faces:download:auraface-v1"}), t);
         if !runtime {
             assert_eq!(r["ok"], false, "a build that cannot run the model offers no download: {r}");
             let _ = std::fs::remove_dir_all(&dir);
@@ -1317,8 +1317,8 @@ mod tests {
         h.step();
         let Some(dlg) = h.app.ui.dialog.clone() else { panic!("no dialog") };
         let Dialog::FaceModel { path, info, accepted } = &dlg else { panic!("the terms did not replace Settings: {dlg:?}") };
-        assert_eq!((info["download"].as_str(), *accepted, path.as_str()), (Some("sface-2021dec"), false, ""));
-        assert_eq!(info["model"]["licence"]["commercial"], "unknown");
+        assert_eq!((info["download"].as_str(), *accepted, path.as_str()), (Some("auraface-v1"), false, ""));
+        assert_eq!((info["model"]["licence"]["name"].as_str(), info["host"].as_str()), (Some("Apache-2.0"), Some("github.com")));
         // OK does nothing until the terms are accepted, and nothing has been fetched
         assert!(crate::panels::dialogs::confirm_dialog(&mut h.app, &dlg).is_err());
         assert_eq!(h.app.session.execute("faces.models.downloads", &json!({})).unwrap()["downloads"], json!([]));

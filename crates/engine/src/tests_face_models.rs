@@ -231,9 +231,12 @@ fn the_detector_and_the_recognisers_can_be_downloaded_and_the_download_is_refuse
     let d = temp("dl-refusals");
     let mut s = session(&d);
     let l = s.execute("faces.models.list", &json!({})).unwrap();
-    for (id, host) in [("yunet-2023mar", "github.com"), ("sface-2021dec", "github.com"), ("auraface-v1", "huggingface.co")] {
+    // the mirrored models come from Local Photo's own release; SFace is not mirrored, so it has no download
+    for (id, host) in [("yunet-2023mar", json!("github.com")), ("sface-2021dec", Value::Null), ("auraface-v1", json!("github.com"))] {
         assert_eq!(find(&l, id)["downloadHost"], host, "{id}");
     }
+    let e = s.execute("faces.models.download", &json!({"id": "sface-2021dec", "acknowledged": true})).unwrap_err().to_string();
+    assert!(e.contains("no download for that model"), "{e}");
     // without the user's acceptance, for an id nobody knows, and without a folder: nothing starts
     assert!(s.execute("faces.models.download", &json!({"id": "yunet-2023mar"})).is_err());
     assert!(s.execute("faces.models.download", &json!({"id": "yunet-2023mar", "acknowledged": false})).is_err());
@@ -359,12 +362,12 @@ fn real_download_of_yunet_installs_it_and_detects() {
 /// Opt-in, needs the internet: the recognisers are big, so this only checks that bytes start to arrive (through the
 /// hosts' redirects) and that cancelling leaves nothing behind.
 #[test]
-#[ignore = "downloads from github.com and huggingface.co"]
+#[ignore = "downloads from github.com (Local Photo's release assets)"]
 fn real_downloads_of_the_recognisers_start_and_can_be_cancelled() {
     let d = temp("real-start");
     let mut s = Session::with_demo();
     s.face_models_dir = Some(d.join("models"));
-    for id in ["sface-2021dec", "auraface-v1"] {
+    for id in ["auraface-v1"] {
         s.execute("faces.models.download", &json!({"id": id, "acknowledged": true})).unwrap();
         let t0 = std::time::Instant::now();
         loop {

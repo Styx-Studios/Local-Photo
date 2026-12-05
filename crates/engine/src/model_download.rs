@@ -1,8 +1,9 @@
 //! Downloading a denoise model explicitly requested after showing its terms.
 //!
 //! The transfer is [`localphoto_fetch`] (pure-Rust HTTPS with resume, size and SHA-256 checks), on a background thread,
-//! so the UI never waits for the network. Only a model listed in [`localphoto_denoise::known::Download`] can be fetched:
-//! the address and hash come from our pinned catalog or the user's model catalog, and no token is sent with it. What arrives
+//! so the UI never waits for the network. Only a model listed in [`localphoto_denoise::known`] can be fetched: it is an
+//! asset of Local Photo's own releases ([`localphoto_fetch::assets::RELEASES`]), with a pinned size and hash, and it
+//! comes from nowhere else; no token is sent with it. What arrives
 //! matches the model's recorded size and SHA-256 or it is thrown away; it then waits in a staging folder until the model
 //! is installed (`denoise.models.install`, or by itself once the user has accepted the model's terms in the download).
 //!
@@ -176,10 +177,12 @@ impl Drop for Downloads {
     }
 }
 
-/// What went wrong, in words the user can act on.
-fn explain(e: &localphoto_fetch::DownloadError) -> String {
+/// What went wrong, in words the user can act on. `ours`: the file is an asset of Local Photo's own releases.
+fn explain(e: &localphoto_fetch::DownloadError, ours: bool) -> String {
     use localphoto_fetch::DownloadError;
     match e {
+        // our own release does not hold the file (yet): say so, and never look for it anywhere else
+        _ if ours && localphoto_fetch::assets::not_published(e) => localphoto_fetch::assets::not_published_message("this model"),
         DownloadError::AllMirrorsFailed { errors, .. } => {
             let detail: String = errors.join("; ").chars().take(300).collect();
             format!("could not download the model ({detail}): check the internet connection, or get the file from its page and add it yourself")
@@ -207,7 +210,7 @@ fn run(spec: &Download, mirror: &str, staging: &Path, shared: &Shared) {
             shared.set(State::Cancelled);
         }
         Err(e) => {
-            shared.set(State::Failed(explain(&e)));
+            shared.set(State::Failed(explain(&e, localphoto_fetch::assets::is_ours(&spec.url))));
         }
     }
 }
@@ -352,12 +355,21 @@ mod tests {
         let staging = dir.join(STAGING);
         std::fs::create_dir_all(&staging).unwrap();
         let spec = spec_for(b"abc");
-        for mirror in ["http://127.0.0.1:1/m".to_string(), serve("404 Not Found", b"not found".to_vec())] {
-            let shared = Shared::new(3);
-            run(&spec, &mirror, &staging, &shared);
-            let State::Failed(why) = shared.get() else { panic!("{:?}", shared.get()) };
-            assert!(why.contains("internet connection"), "{why}");
-        }
+        let shared = Shared::new(3);
+        run(&spec, "http://127.0.0.1:1/m", &staging, &shared);
+        let State::Failed(why) = shared.get() else { panic!("{:?}", shared.get()) };
+        assert!(why.contains("internet connection"), "{why}");
+        // the release that should hold the file does not (HTTP 404): that is said plainly, and no other place is tried
+        let ours = Download { url: localphoto_fetch::assets::url("assets-1", &spec.file_name), ..spec.clone() };
+        let shared = Shared::new(3);
+        run(&ours, &format!("{}/{}", serve("404 Not Found", b"not found".to_vec()), spec.file_name), &staging, &shared);
+        let State::Failed(why) = shared.get() else { panic!("{:?}", shared.get()) };
+        assert!(why.contains("not published yet") && why.contains("anywhere else"), "{why}");
+        // the same answer from another host (a model of the user's own list) is an ordinary failure
+        let shared = Shared::new(3);
+        run(&spec, &format!("{}/{}", serve("404 Not Found", b"not found".to_vec()), spec.file_name), &staging, &shared);
+        let State::Failed(why) = shared.get() else { panic!("{:?}", shared.get()) };
+        assert!(why.contains("internet connection") && !why.contains("not published"), "{why}");
         assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }

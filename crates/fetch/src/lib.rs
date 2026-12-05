@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod assets;
 pub mod http;
 
 use std::fs::{File, OpenOptions};
@@ -397,7 +398,7 @@ fn fetch_file(f: &FileSpec<'_>, url: &str, dir: &Path, opts: &Options, cancel: &
                 return Err(Fail::Retry("the partial download didn't match; starting over".into()));
             }
             401 | 403 => return Err(Fail::NextMirror(format!("access denied (HTTP {})", resp.status))),
-            404 | 410 => return Err(Fail::NextMirror(format!("not found (HTTP {})", resp.status))),
+            404 | 410 => return Err(Fail::NextMirror(format!("{}{})", assets::NOT_FOUND, resp.status))),
             s if s >= 500 => return Err(Fail::Retry(format!("server error (HTTP {s})"))),
             s => return Err(Fail::NextMirror(format!("HTTP {s}"))),
         };

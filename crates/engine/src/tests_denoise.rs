@@ -882,3 +882,21 @@ fn denoise_row_while_queue_is_busy() {
     assert!(rows(&x.s).is_empty(), "the row goes once the photo is made");
     let _ = std::fs::remove_dir_all(&x.dir);
 }
+
+/// A denoise model is downloaded only when Local Photo has an asset for it and the user accepted its terms: an id
+/// nobody knows, a model this build does not offer, and a request without the acceptance all start nothing.
+#[test]
+fn a_model_download_is_refused_without_an_asset_or_the_users_acceptance() {
+    let dir = temp_dir("denoise-dl-refused");
+    let mut s = Session::with_demo();
+    s.denoise.models_dir = Some(dir.join("models"));
+    for p in [json!({"id": "nope", "acknowledged": true}), json!({"id": "../rawnind-bayer", "acknowledged": true}), json!({"acknowledged": true})] {
+        assert!(s.execute("denoise.models.download", &p).is_err(), "{p}");
+    }
+    let e = s.execute("denoise.models.download", &json!({"id": "rawnind-bayer"})).unwrap_err().to_string();
+    let want = if cfg!(feature = "rawnind-model") { "licence has not been accepted" } else { "no download for that model" };
+    assert!(e.contains(want), "{e}");
+    assert_eq!(s.execute("denoise.models.downloads", &json!({})).unwrap()["downloads"], json!([]));
+    assert!(!dir.join("models").join(crate::model_download::STAGING).exists(), "a refused download touches nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
