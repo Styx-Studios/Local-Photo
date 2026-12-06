@@ -95,6 +95,29 @@ fn fmt_len(inches: f64, unit: Unit) -> String {
     format!("{:.*} {}", decimals(unit), unit.from_inches(inches), unit.label())
 }
 
+/// What a screen reader calls the length field `id`: the label of its row, and for a pair or a set of
+/// four (spacing, size, a cell's position and size) which of them it is.
+fn length_name(id: &str) -> String {
+    let axis = |base: &str, axis: &str| format!("{} {axis}", crate::i18n::tr(base));
+    match id {
+        "printBorderWidth" => crate::i18n::tr("Photo Border").to_string(),
+        "printSpacingX" => axis("Spacing", "X"),
+        "printSpacingY" => axis("Spacing", "Y"),
+        "printNewCellW" => axis("Custom size", "W"),
+        "printNewCellH" => axis("Custom size", "H"),
+        "printCustomW" => axis("Size", "W"),
+        "printCustomH" => axis("Size", "H"),
+        "printCellX" => "X".to_string(),
+        "printCellY" => "Y".to_string(),
+        "printCellW" => axis("Size", "W"),
+        "printCellH" => axis("Size", "H"),
+        "printGap" => crate::i18n::tr("Gap").to_string(),
+        "printGridSize" => crate::i18n::tr("Grid size").to_string(),
+        // the margins: the row is named after the side
+        other => crate::i18n::tr(other.trim_start_matches("printMargin")).to_string(),
+    }
+}
+
 /// A length field in the ruler's unit; the new value in inches when it changed.
 fn length(ui: &mut Ui, id: &str, inches: f64, unit: Unit, min_in: f64, max_in: f64) -> Option<f64> {
     let mut v = unit.from_inches(inches);
@@ -106,6 +129,7 @@ fn length(ui: &mut Ui, id: &str, inches: f64, unit: Unit, min_in: f64, max_in: f
             .suffix(format!(" {}", unit.label())),
     );
     register(ui, format!("drag:{id}"), r.rect);
+    let r = crate::widgets::named(r, &length_name(id));
     r.changed().then(|| unit.to_inches(v))
 }
 
@@ -285,6 +309,7 @@ fn settings(app: &mut LocalPhotoApp, ui: &mut Ui, t: &Tokens, pu: &mut PrintUi, 
         let mut pt = im.stroke_width_pt;
         let r = ui.add(egui::DragValue::new(&mut pt).range(0.0..=36.0).speed(0.05).max_decimals(2).suffix(" pt"));
         register(ui, "drag:printStrokeWidth", r.rect);
+        let r = crate::widgets::named(r, crate::i18n::tr("Inner Stroke"));
         if r.changed() {
             patch(app, &ctx, json!({"image": {"strokeWidthPt": pt}}));
         }
@@ -304,8 +329,10 @@ fn settings(app: &mut LocalPhotoApp, ui: &mut Ui, t: &Tokens, pu: &mut PrintUi, 
                 let (mut c, mut r) = (g.columns, g.rows);
                 let a = ui.add(egui::DragValue::new(&mut c).range(1..=layout::MAX_GRID).suffix(" cols"));
                 register(ui, "drag:printColumns", a.rect);
+                let a = crate::widgets::named(a, &format!("{} cols", crate::i18n::tr("Grid")));
                 let b = ui.add(egui::DragValue::new(&mut r).range(1..=layout::MAX_GRID).suffix(" rows"));
                 register(ui, "drag:printRows", b.rect);
+                let b = crate::widgets::named(b, &format!("{} rows", crate::i18n::tr("Grid")));
                 if a.changed() || b.changed() {
                     patch(app, &ctx, json!({"layout": {"grid": {"columns": c, "rows": r}}}));
                 }
@@ -472,6 +499,7 @@ fn settings(app: &mut LocalPhotoApp, ui: &mut Ui, t: &Tokens, pu: &mut PrintUi, 
         let mut ppi = st.job.ppi;
         let r = ui.add(egui::DragValue::new(&mut ppi).range(72.0..=720.0).speed(1.0).max_decimals(0).suffix(" ppi"));
         register(ui, "drag:printPpi", r.rect);
+        let r = crate::widgets::named(r, crate::i18n::tr("Resolution"));
         if r.changed() {
             patch(app, &ctx, json!({"job": {"ppi": ppi}}));
         }
@@ -537,6 +565,7 @@ fn print_job_color(app: &mut LocalPhotoApp, ui: &mut Ui, t: &Tokens, color: &Pri
             let mut v = value;
             let r = ui.add(egui::DragValue::new(&mut v).range(-100.0..=100.0).speed(0.5).max_decimals(0));
             register(ui, format!("drag:print{label}"), r.rect);
+            let r = crate::widgets::named(r, crate::i18n::tr(label));
             if r.changed() {
                 patch_color(app, &ctx, key, json!(v));
             }

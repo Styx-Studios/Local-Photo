@@ -525,14 +525,17 @@ pub fn show(app: &mut LocalPhotoApp, ctx: &egui::Context, blocked: bool) {
                         }
                         "shift" => {
                             field(ui, "Shift", |ui| {
-                                ui.add(egui::DragValue::new(days).suffix(" d"));
-                                ui.add(egui::DragValue::new(hours).suffix(" h"));
-                                ui.add(egui::DragValue::new(minutes).suffix(" min"));
+                                let shift = crate::i18n::tr("Shift");
+                                crate::widgets::named(ui.add(egui::DragValue::new(days).suffix(" d")), &format!("{shift} (d)"));
+                                crate::widgets::named(ui.add(egui::DragValue::new(hours).suffix(" h")), &format!("{shift} (h)"));
+                                crate::widgets::named(ui.add(egui::DragValue::new(minutes).suffix(" min")), &format!("{shift} (min)"));
                             });
                             json!({"shift": *days as i64 * 86_400 + *hours as i64 * 3600 + *minutes as i64 * 60})
                         }
                         _ => {
-                            field(ui, "Hours", |ui| ui.add(egui::DragValue::new(zone).range(-26.0..=26.0).speed(0.25).fixed_decimals(2)));
+                            field(ui, "Hours", |ui| {
+                                crate::widgets::named(ui.add(egui::DragValue::new(zone).range(-26.0..=26.0).speed(0.25).fixed_decimals(2)), crate::i18n::tr("Hours"))
+                            });
                             json!({"hours": zone})
                         }
                     };
@@ -622,7 +625,7 @@ pub fn show(app: &mut LocalPhotoApp, ctx: &egui::Context, blocked: bool) {
                             }
                         }
                     });
-                    field(ui, "Start at", |ui| ui.add(egui::DragValue::new(start).range(0..=999_999)));
+                    field(ui, "Start at", |ui| crate::widgets::named(ui.add(egui::DragValue::new(start).range(0..=999_999)), crate::i18n::tr("Start at")));
                     ui.label(
                         egui::RichText::new(crate::i18n::tr("Tags: see Tags beside the template. Files are renamed on disk (with their XMP sidecars); existing names get -1, -2…"))
                             .color(t.text_dim),
@@ -765,8 +768,12 @@ pub fn show(app: &mut LocalPhotoApp, ctx: &egui::Context, blocked: bool) {
                         crate::widgets::name_combo(&c.response, crate::i18n::tr("Paper"));
                     });
                     ui.checkbox(&mut options.landscape, crate::i18n::tr("Landscape"));
-                    field(ui, "Columns", |ui| { ui.add(egui::DragValue::new(&mut options.columns).range(1..=8)); });
-                    field(ui, "Rows", |ui| { ui.add(egui::DragValue::new(&mut options.rows).range(1..=10)); });
+                    field(ui, "Columns", |ui| {
+                        crate::widgets::named(ui.add(egui::DragValue::new(&mut options.columns).range(1..=8)), crate::i18n::tr("Columns"));
+                    });
+                    field(ui, "Rows", |ui| {
+                        crate::widgets::named(ui.add(egui::DragValue::new(&mut options.rows).range(1..=10)), crate::i18n::tr("Rows"));
+                    });
                     ui.checkbox(&mut options.captions, crate::i18n::tr("Filename captions"));
                     ui.label(crate::i18n::tr("150 dpi · sRGB · current edits · fit without cropping"));
                     ui.label(crate::i18n::tr("Choose a PDF destination after confirming. Print the PDF from your viewer."));
@@ -2287,7 +2294,7 @@ fn slideshow_export_body(app: &mut LocalPhotoApp, ui: &mut egui::Ui, settings: &
         }
     }
     field(ui, "Quality", |ui| {
-        let r = ui.add(egui::Slider::new(&mut settings.quality, 1..=100));
+        let r = crate::widgets::named(ui.add(egui::Slider::new(&mut settings.quality, 1..=100)), crate::i18n::tr("Quality"));
         crate::widgets::register(ui, "slider:slideshowExportQuality", r.rect);
     });
     let note = match settings.format {

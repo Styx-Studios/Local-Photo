@@ -87,7 +87,7 @@ fn number_value(ui: &mut egui::Ui, v: &mut Value, field: &str) {
     // as it is, marked by the check, not quietly clamped to something that matches
     let dv = egui::DragValue::new(&mut n).range(lo..=hi).clamp_existing_to_range(false).speed(speed);
     let dv = if whole { dv.fixed_decimals(0) } else { dv.max_decimals(2) };
-    if ui.add(dv).changed() {
+    if crate::widgets::named(ui.add(dv), crate::i18n::tr(field_label(field).unwrap_or(field))).changed() {
         *v = if whole { json!(n.round() as i64) } else { json!(n) };
     }
 }
@@ -148,8 +148,8 @@ fn value_editor(ui: &mut egui::Ui, field: &str, op: &str, v: &mut Value, salt: &
             };
             let mut n = stored_n.unwrap_or(30.0);
             let mut unit = stored_unit.to_lowercase();
-            let mut changed =
-                ui.add(egui::DragValue::new(&mut n).range(1.0..=10_000.0).clamp_existing_to_range(false).speed(0.2).fixed_decimals(0)).changed();
+            let count = ui.add(egui::DragValue::new(&mut n).range(1.0..=10_000.0).clamp_existing_to_range(false).speed(0.2).fixed_decimals(0));
+            let mut changed = crate::widgets::named(count, crate::i18n::tr(field_label(field).unwrap_or(field))).changed();
             let combo = crate::widgets::combo_box(format!("{salt}-unit")).width(70.0).selected_text(crate::i18n::tr(&unit)).show_ui(ui, |ui| {
                 for u in ["hours", "days", "weeks", "months", "years"] {
                     if ui.selectable_label(unit.trim_end_matches('s') == u.trim_end_matches('s'), crate::i18n::tr(u)).clicked() {
