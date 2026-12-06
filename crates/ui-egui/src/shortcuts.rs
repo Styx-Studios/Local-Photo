@@ -305,15 +305,39 @@ fn matches(i: &egui::InputState, m: Modifiers, k: Key) -> bool {
         let cmd_ok = m.ctrl || modifiers.command == m.command;
         // winit can report shifted digits as punctuation (Shift+1 = `!`). Recognize the
         // physical number key for culling, without changing layout-aware letter shortcuts.
-        let shifted_digit = m.shift
-            && *physical_key == Some(k)
-            && matches!(k, Key::Num0 | Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9);
+        // The numpad reports its own physical keys (`Numpad1`), and Shift turns its digits into
+        // navigation keys (Shift+numpad 1 = End), so the numpad digit counts as the number key too.
+        let shifted_digit = m.shift && physical_key.is_some_and(|p| p == k || numpad_digit(p) == Some(k)) && numpad_of(k).is_some();
         (*key == k || shifted_digit || (k == Key::Backspace && *key == Key::Delete))
             && ctrl_ok
             && cmd_ok
             && modifiers.shift == m.shift
             && modifiers.alt == m.alt
     })
+}
+
+/// The numpad key that sits at number key `k`'s digit (`Num1` → `Numpad1`); `None` when `k` is no digit.
+fn numpad_of(k: Key) -> Option<Key> {
+    Some(match k {
+        Key::Num0 => Key::Numpad0,
+        Key::Num1 => Key::Numpad1,
+        Key::Num2 => Key::Numpad2,
+        Key::Num3 => Key::Numpad3,
+        Key::Num4 => Key::Numpad4,
+        Key::Num5 => Key::Numpad5,
+        Key::Num6 => Key::Numpad6,
+        Key::Num7 => Key::Numpad7,
+        Key::Num8 => Key::Numpad8,
+        Key::Num9 => Key::Numpad9,
+        _ => return None,
+    })
+}
+
+/// The number key of a numpad digit (`Numpad1` → `Num1`); `None` for every other key.
+fn numpad_digit(p: Key) -> Option<Key> {
+    [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9]
+        .into_iter()
+        .find(|k| numpad_of(*k) == Some(p))
 }
 
 /// Default brackets rate in grids, and the default backslash shows / hides the Filter Bar there
@@ -1096,6 +1120,25 @@ mod tests {
             h.app.synthetic.push(egui::Event::Key {
                 key: Key::Exclamationmark,
                 physical_key: Some(Key::Num1),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::SHIFT,
+            });
+        }
+        h.step();
+        assert_eq!(h.app.session.catalog.photo(PhotoId(1)).unwrap().rating, 1);
+        assert_eq!(h.app.session.active(), Some(PhotoId(2)));
+    }
+
+    #[test]
+    fn shifted_numpad_digit_rates_and_advances() {
+        use localphoto_catalog::PhotoId;
+        let mut h = library();
+        // Shift+numpad 1: the logical key is End, the physical one the numpad's own `Numpad1`.
+        for pressed in [true, false] {
+            h.app.synthetic.push(egui::Event::Key {
+                key: Key::End,
+                physical_key: Some(Key::Numpad1),
                 pressed,
                 repeat: false,
                 modifiers: Modifiers::SHIFT,
