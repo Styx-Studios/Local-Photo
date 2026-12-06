@@ -205,6 +205,8 @@ mod tests_switch_library;
 #[cfg(test)]
 mod tests_sync;
 #[cfg(test)]
+mod tests_tab_reach;
+#[cfg(test)]
 mod tests_tallies;
 #[cfg(test)]
 mod tests_temp_slider;
