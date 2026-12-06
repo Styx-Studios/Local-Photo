@@ -1237,6 +1237,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-a11y"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_kittest",
+]
+
+[[package]]
 name = "craft-desktop-theme"
 version = "0.1.0"
 dependencies = [
@@ -3964,6 +3972,7 @@ dependencies = [
 name = "localphoto-ui-egui"
 version = "0.3.0"
 dependencies = [
+ "craft-a11y",
  "craft-icons",
  "craft-palette",
  "craft-ui",

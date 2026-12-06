@@ -43,6 +43,8 @@ localphoto-testkit = { workspace = true }
 # unification with the desktop app's default `denoise` feature.
 localphoto-engine = { workspace = true, features = ["denoise"] }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
+# Keyboard reach: Tab stops at every enabled input widget of each screen and dialog.
+craft-a11y = { workspace = true }
 localphoto-denoise = { workspace = true, features = ["runtime"] }
 localphoto-codecs = { workspace = true }
 localphoto-faces = { workspace = true }

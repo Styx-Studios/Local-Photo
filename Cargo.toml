@@ -31,6 +31,8 @@ craft-palette = { path = "libs/craft-libs/crates/palette/" }
 # root flags); source of truth in local-libs, vendored here and replicated by its sync.ps1.
 craft-mcp = { path = "libs/craft-libs/crates/mcp/" }
 craft-window = { path = "libs/craft-libs/crates/window/", features = ["egui"] }
+# Test helper: Tab reaches every input widget of a screen (dev-dependency only); source of truth in local-libs.
+craft-a11y = { path = "libs/craft-libs/crates/a11y/" }
 # internal
 localphoto-denoise-core = { path = "crates/denoise-core" }
 localphoto-denoise = { path = "crates/denoise", default-features = false }
