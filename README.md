@@ -64,6 +64,19 @@ pick, `X` reject, `U` clear the flag, `F` full screen, `Z` zoom. With the system
 `Ctrl+Shift+I` import, `Ctrl+P` print, `Ctrl+O` open a library, `Ctrl+,` settings, `Ctrl+/` the full
 list, `F1` help. Every shortcut can be changed in Help → Keyboard Shortcuts.
 
+### Keyboard only and screen readers
+
+`Tab` and `Shift+Tab` walk every control of each screen and dialog, and `Space` or `Enter` activates the focused
+one; a test walks them on every change, so a control that Tab cannot reach fails the build. Controls announce a
+name and a role to screen readers through AccessKit (UI Automation on Windows, AT-SPI on Linux). We have not yet
+run the app end to end with NVDA, Narrator or Orca: if something reads wrong or cannot be reached, please open an
+issue.
+
+The five stars of a rating row are one Tab stop: `←` and `→` change the rating inside it. Painting a brush stroke,
+placing a spot or a mask and dragging on the photo need a pointer; the crop handles and the settings of each tool
+can be reached from the keyboard. The photo itself, and what is drawn on it, is painted and not described to a
+screen reader.
+
 ## AI
 
 No AI feature needs an account, and no weights ship with the app. Each piece is optional and separate:
