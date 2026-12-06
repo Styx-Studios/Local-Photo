@@ -3529,7 +3529,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "localphoto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "craft-desktop-theme",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-catalog"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "craft-mcp",
  "dhat",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-codecs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "avif-serialize",
  "bytemuck",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-color"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3630,7 +3630,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-denoise"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "faer-core",
  "localphoto-denoise-core",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-denoise-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dhat",
  "localphoto-raster",
@@ -3663,7 +3663,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-develop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-geom",
  "miniz_oxide 0.9.1",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "chrono",
@@ -3718,7 +3718,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-faces"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-testkit",
  "matrixmultiply",
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-fetch"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "log",
  "rustls",
@@ -3744,7 +3744,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-geocode"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-geom"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3760,7 +3760,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-gpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "localphoto-color",
@@ -3780,7 +3780,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-heif"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "heic-rs",
  "rayon",
@@ -3788,14 +3788,14 @@ dependencies = [
 
 [[package]]
 name = "localphoto-inpaint"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "localphoto-lensdb"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-develop",
  "localphoto-geom",
@@ -3804,7 +3804,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-codecs",
  "localphoto-engine",
@@ -3815,7 +3815,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-merge"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-codecs",
  "localphoto-color",
@@ -3831,7 +3831,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-meta"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "localphoto-geom",
@@ -3844,7 +3844,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-pipeline"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dhat",
  "image",
@@ -3863,7 +3863,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-preview"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jpeg-encoder",
  "localphoto-raster",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-raster"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "localphoto-color",
@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-raw"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dhat",
  "jpeg-encoder",
@@ -3911,7 +3911,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-scenes"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "localphoto-color",
@@ -3922,7 +3922,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-segment"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -3936,7 +3936,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-slideshow"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "localphoto-raster",
  "serde",
@@ -3945,15 +3945,15 @@ dependencies = [
 
 [[package]]
 name = "localphoto-sysmem"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "localphoto-testkit"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "localphoto-tiff"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "localphoto-ui-egui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "craft-icons",
  "craft-palette",
@@ -7816,7 +7816,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "sha2",
