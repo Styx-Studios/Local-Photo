@@ -284,7 +284,7 @@ pub(crate) fn widget_hit(app: &LocalPhotoApp, id: &str) -> Option<crate::widgets
 /// This matters when clipping, scrolling or a viewport change alters the target without changing
 /// its layer.
 ///
-/// In pinned egui `6d518fc`, `Response::hovered` is deliberately false while any button is down
+/// In pinned egui `079906a`, `Response::hovered` is deliberately false while any button is down
 /// unless this is the clicked widget (`context.rs:1884-1886`, `interaction.rs:257-300`). A
 /// hover-only probe cannot use it for a click release. `Response::contains_pointer` would survive
 /// the press, but its hit-test snapshot is one frame behind the pointer move that precedes the

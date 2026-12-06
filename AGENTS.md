@@ -57,7 +57,7 @@ changing anything:** the rules below are the summary, not the whole.
 - `crates/` — engine and modules (`localphoto-*`), in layers L0–L6 (`cargo xtask layers`)
 - `apps/localphoto` — desktop app + control channel; `apps/localphoto-cli` — CLI/MCP
 - `libs/` — vendored forks: `craft-libs` (base 1e6f1278; `crates/update` comes from `local-libs`),
-  `egui` 6d518fc, `winit` a517b38, `winprint.rs` 417ac3c, `rustls-rustcrypto`
+  `egui` 079906a, `winit` 3fd7ae6, `winprint.rs` 417ac3c, `rustls-rustcrypto`
 - `assets/craft-fonts/` — the whole of craft-fonts, vendored (build input `CRAFT_FONTS_DIR`)
 - `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/tar), Arch (PKGBUILD), macOS, FreeBSD
 - `docs/` — architecture, formats, parity
