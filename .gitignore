@@ -11,3 +11,6 @@ plan/
 # model weights are never committed (SAM 3: docs/ai-masks.md)
 *.safetensors
 *.safetensors.part
+
+# Python bytecode (docs/showcase/run.py)
+__pycache__/

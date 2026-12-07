@@ -24,7 +24,7 @@ ou ponta a ponta. Para correção de bug, **confirme que o teste falha antes da 
 ## Never-crash
 
 Todo arquivo, comando, chamada MCP, arquivo de preferências e tecla é entrada não confiável
-(`AGENTS.md`, `docs/contributing.md`).
+(`AGENTS.md`).
 
 - [ ] Nenhum `unwrap`/`expect`/`panic!`/`unreachable!`/`todo!` novo fora de testes
 - [ ] Nenhuma indexação ou slice com posição vinda da entrada (`get`, e strings só em fronteira de
@@ -36,14 +36,14 @@ Todo arquivo, comando, chamada MCP, arquivo de preferências e tecla é entrada 
 ## Proveniência
 
 - [ ] Nenhum asset copiado de produto proprietário (Photoshop e afins); só specs públicas e observação
-- [ ] Nenhum arquivo de fonte commitado aqui (eles vivem em
-      [storytold/craft-fonts](https://github.com/storytold/craft-fonts))
+- [ ] Nenhum arquivo de fonte novo fora do espelho `assets/craft-fonts` (a fonte é o repo
+      [Styx-Studios/local-libs](https://github.com/Styx-Studios/local-libs))
 - [ ] Todo asset novo tem linha em `ATTRIBUTION.md`
 - [ ] Nenhuma dependência `git+` (o CI valida)
 
 ## Documentação
 
-- [ ] Docs atualizados se o comportamento documentado mudou (`docs/`, `book/`, README do crate)
+- [ ] Docs atualizados se o comportamento documentado mudou (`docs/`, README do crate)
 
 ## O que o revisor deve olhar primeiro
 
