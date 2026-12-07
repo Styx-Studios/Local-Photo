@@ -60,7 +60,7 @@ changing anything:** the rules below are the summary, not the whole.
   `egui` 079906a, `winit` 3fd7ae6, `winprint.rs` 417ac3c, `rustls-rustcrypto`
 - `assets/craft-fonts/` — the whole of craft-fonts, vendored (build input `CRAFT_FONTS_DIR`)
 - `packaging/` — Windows (WiX/MSI), Linux (AppImage/deb/rpm/tar), Arch (PKGBUILD), macOS, FreeBSD
-- `docs/` — architecture, formats, parity
+- `docs/` — architecture, formats, RAW coverage (`raw-parity.md`), user manual (`docs/user/`)
 - `xtask/` — build/CI tasks (`cargo xtask ci`, `layers`, `assets`)
 - `scripts/check-mirror.sh` — checks the crates and assets (`craft-fonts`) mirrored from `local-libs` against the source (CI and `xtask ci`)
 
@@ -86,7 +86,6 @@ CJK fonts: the craft-fonts vendored in `assets/craft-fonts` is the build input
 Chinese/Japanese have no glyphs; releases always build with it.
 
 Technical code rules (never-crash, layers, everything is a command, tests):
-the upstream's `AGENTS.md` corresponds to `docs/contributing.md` here, where that file exists; the live rules are:
 no `unsafe` outside `crates/sysmem`, no `unwrap`/`panic!` in production code,
 every input (file, command, MCP, preferences) is hostile until proven otherwise.
 
