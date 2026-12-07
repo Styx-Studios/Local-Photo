@@ -16,6 +16,7 @@ fn main() {
     res.set_icon("../../assets/app-icon/localphoto.ico")
         .set("ProductName", "Local Photo")
         .set("FileDescription", "Local Photo photo library and raw developer")
+        .set("CompanyName", "Styx Studios")
         .set("LegalCopyright", "Copyright (c) the Local Photo authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "localphoto.exe")
         .set("InternalName", "localphoto");
