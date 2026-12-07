@@ -53,7 +53,7 @@ here is a mirror). Never edit `libs/craft-libs/crates/update` by hand.
 - `crates/ui-egui/src/render.rs` (`request_needed`): a new `clippy::needless_bool` from stable 1.100
   rejected the upstream's `if … { return false; } true`. The condition was negated (the lint's own
   suggestion), with no behavior change — a minimal local divergence until the upstream catches up.
-- `.github/`, README, AGENTS/CLAUDE and `docs/releasing.md` rewritten for the suite.
+- `.github/`, README and AGENTS/CLAUDE rewritten for the suite.
 
 ## Sync log
 
