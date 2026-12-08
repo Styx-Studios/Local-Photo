@@ -75,14 +75,13 @@ jobs:
       - name: Tests (Linux)
         if: runner.os == 'Linux'
         run: cargo test --locked
-      # Upstream's own CI runs the suite on Linux x64 only: the UI tests render through egui_kittest
-      # with wgpu and the Windows runner has no GPU to render on. Windows still compiles every test
-      # target here, so a cfg(windows) break is caught.
-      - name: Tests build (Windows)
+      # The UI tests drive egui through kittest, with no window and no GPU, so they run on the Windows
+      # runner too: that is where the Windows paths, the save code and the accessibility walk are exercised.
+      - name: Tests (Windows)
         if: runner.os == 'Windows'
         env:
           LOCALPHOTO_REQUIRE_WINRES: 1
-        run: cargo test --locked --no-run
+        run: cargo test --locked
 
   arch:
     name: Arch Linux (makepkg)
