@@ -22,7 +22,7 @@ nothing enters without review. General rules in `docs/planos/licoes-de-porta.md`
 | `libs/egui` | `storytold/egui` | `079906a` |
 | `libs/winit` | `storytold/winit` | `3fd7ae6` |
 | `libs/winprint.rs` | `storytold/winprint.rs` | `417ac3c` (craft-libs also pins `5f80b9b`; both crates resolve by path) |
-| `libs/rustls-rustcrypto` | the suite's fork (100% Rust TLS provider) | `0.0.2-alpha` |
+| `libs/rustls-rustcrypto` | the suite's fork (100% Rust TLS provider) | `0.0.2-alpha` | the updater pins it; the code is a mirror of `vendor/rustls-rustcrypto` in `Styx-Studios/local-libs` (`scripts/vendor.ps1 -Lib rustls-rustcrypto`), patches in its `PATCHES.md` |
 | `assets/craft-fonts` | `storytold/craft-fonts` (build input `CRAFT_FONTS_DIR`) | `b076417` |
 
 `craft-update` is a **conscious permanent fork** and stays outside the sync: bugfixes go straight
