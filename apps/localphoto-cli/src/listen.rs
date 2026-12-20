@@ -1,6 +1,8 @@
 //! Where `denoise-serve` may listen. Its protocol is plain TCP, so every interface needs an explicit
 //! `--all-interfaces`; a specific address (loopback, or this computer's VPN/LAN address) needs nothing.
-//! The decision is made on the resolved addresses, which are then the ones bound.
+//! `--listen` must name that address: a port without a host, or a name that resolves to several addresses
+//! outside loopback, is refused (the bind would take whichever of them works first). The decision is made on
+//! the resolved addresses, which are then the ones bound.
 
 use std::net::{SocketAddr, ToSocketAddrs};
 
@@ -9,12 +11,24 @@ pub(crate) const ALL_INTERFACES_FLAG: &str = "--all-interfaces";
 
 /// Refuse a `--listen` without a host (`:7990`, `[]:7990`), read from the text before anything is resolved.
 pub(crate) fn check_host(listen: &str) -> Result<(), String> {
-    let _ = listen;
-    Ok(())
+    let (host, port) = match listen.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map_or((rest, ""), |(h, p)| (h, p.trim_start_matches(':'))),
+        None => listen.rsplit_once(':').unwrap_or((listen, "")),
+    };
+    if !host.is_empty() {
+        return Ok(());
+    }
+    let port = if port.is_empty() { "PORT" } else { port };
+    Err(format!(
+        "denoise-serve: --listen {listen} has no host, which would listen on every address of this computer. \
+         Give the address to listen on: this computer's VPN or LAN address (e.g. --listen 100.101.102.103:{port}), \
+         or --listen 127.0.0.1:{port} for this computer only."
+    ))
 }
 
 /// Resolve `--listen` once and check it; the addresses returned are the ones to bind.
 pub(crate) fn listen_addrs(listen: &str, all_interfaces: bool) -> Result<Vec<SocketAddr>, String> {
+    check_host(listen)?;
     let addrs: Vec<SocketAddr> = listen.to_socket_addrs().map_err(|e| format!("denoise-serve: --listen {listen}: {e}"))?.collect();
     if addrs.is_empty() {
         return Err(format!("denoise-serve: --listen {listen}: no address"));
@@ -28,16 +42,25 @@ pub(crate) fn every_interface(addrs: &[SocketAddr]) -> bool {
     addrs.iter().any(|a| a.ip().to_canonical().is_unspecified())
 }
 
-/// Refuse every interface unless `all_interfaces` (the flag) was given.
+/// Refuse every interface unless `all_interfaces` (the flag) was given, and several addresses unless they are
+/// all loopback (`localhost`). The flag allows the unspecified address only, not a name's other addresses.
 pub(crate) fn check_listen(listen: &str, addrs: &[SocketAddr], all_interfaces: bool) -> Result<(), String> {
-    if all_interfaces || !every_interface(addrs) {
-        return Ok(());
+    if !all_interfaces && every_interface(addrs) {
+        return Err(format!(
+            "denoise-serve: --listen {listen} is every network interface, and the protocol is not encrypted. \
+             Listen on this computer's VPN or LAN address instead (e.g. its Tailscale IP: --listen 100.101.102.103:7990), \
+             or pass {ALL_INTERFACES_FLAG} and firewall the port to your VPN/LAN."
+        ));
     }
-    Err(format!(
-        "denoise-serve: --listen {listen} is every network interface, and the protocol is not encrypted. \
-         Listen on this computer's VPN or LAN address instead (e.g. its Tailscale IP: --listen 100.101.102.103:7990), \
-         or pass {ALL_INTERFACES_FLAG} and firewall the port to your VPN/LAN."
-    ))
+    if addrs.len() > 1 && addrs.iter().any(|a| !a.ip().to_canonical().is_loopback()) {
+        return Err(format!(
+            "denoise-serve: --listen {listen} resolves to {} addresses, not all of them loopback, and only one would be \
+             used. Give the address itself (e.g. this computer's Tailscale IP: --listen 100.101.102.103:7990); \
+             {ALL_INTERFACES_FLAG} does not change this.",
+            addrs.len()
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
