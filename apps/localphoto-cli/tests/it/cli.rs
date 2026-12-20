@@ -737,15 +737,14 @@ fn snapshot_leaves_desktop_gpu_preferences_untouched() {
     }
 }
 
-/// `denoise-serve` refuses every interface without `--all-interfaces`, before it reads the token or looks for a
-/// model, and leaves nothing listening; with the flag the address passes and the missing token is what stops it.
-/// Nothing here binds every interface: each run fails before its socket would open.
+/// `denoise-serve` refuses every interface without `--all-interfaces`, and a port without a host, before it reads
+/// the token or looks for a model; with the flag the address passes and the missing token is what stops it.
+/// Nothing here binds: each run fails before its socket would open.
 #[cfg(feature = "denoise")]
 #[test]
 fn denoise_serve_refuses_every_interface_without_the_flag() {
     let models = tmp("denoise-serve-no-models");
     let _ = std::fs::remove_dir_all(&models);
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let run = |extra: &[&str]| {
         let o = Command::new(BIN)
             .args(["denoise-serve", "--models", models.to_str().unwrap()])
@@ -755,13 +754,14 @@ fn denoise_serve_refuses_every_interface_without_the_flag() {
             .unwrap();
         (o.status.success(), String::from_utf8_lossy(&o.stderr).into_owned())
     };
-    for listen in ["0.0.0.0:0".to_string(), format!("0.0.0.0:{port}"), format!("[::]:{port}")] {
-        let (ok, err) = run(&["--listen", &listen]);
+    for listen in ["0.0.0.0:0", "0.0.0.0:7990", "[::]:7990"] {
+        let (ok, err) = run(&["--listen", listen]);
         assert!(!ok, "{listen}: {err}");
         assert!(err.contains("--all-interfaces"), "{listen}: the error names the flag: {err}");
         assert!(!err.contains("LOCALPHOTO_DENOISE_TOKEN"), "{listen}: the address is checked before the token: {err}");
     }
-    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "something listens on {port}");
+    let (ok, err) = run(&["--listen", ":0"]);
+    assert!(!ok && err.contains("no host") && err.contains("127.0.0.1:0") && !err.contains("LOCALPHOTO_DENOISE_TOKEN"), "{err}");
     let (ok, err) = run(&["--listen", "0.0.0.0:0", "--all-interfaces"]);
     assert!(!ok && err.contains("LOCALPHOTO_DENOISE_TOKEN") && !err.contains("--all-interfaces"), "{err}");
     assert!(!models.exists());
