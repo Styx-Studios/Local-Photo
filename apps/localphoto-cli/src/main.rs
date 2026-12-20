@@ -7,7 +7,7 @@
 //! localphoto-cli snapshot [--library DIR | --demo] [--script FILE.jsonl] [-o OUT.png] [--size WxH] [--scale S] [FILES…]
 //! localphoto-cli merge hdr|panorama|hdr-panorama|hdr-batch [OPTIONS] FILES…
 //! localphoto-cli synth-merge hdr|panorama -o DIR
-//! localphoto-cli denoise-serve [--model ID] [--models DIR] [--listen ADDR] [--token-env VAR] [--run-on auto|gpu|cpu]
+//! localphoto-cli denoise-serve [--model ID] [--models DIR] [--listen ADDR] [--all-interfaces] [--token-env VAR] [--run-on auto|gpu|cpu]
 //! localphoto-cli commands [--json]
 //! localphoto-cli controls [--json]
 //! localphoto-cli calibrate [--max N] [--out DIR] FOLDERS/FILES…
@@ -99,10 +99,12 @@ USAGE:
       Run AI Denoise tiles for Local Photo on other computers (LOCALPHOTO_DENOISE_URL=<this host>:7990 and
       LOCALPHOTO_DENOISE_TOKEN there; see docs/denoise.md). Serves the installed model selected in Settings,
       on this computer's graphics card when it can run it, else the CPU. Plain TCP: listen on a VPN/LAN
-      address (e.g. the Tailscale IP) or firewall the port to it. Options:
+      address (e.g. the Tailscale IP). Options:
         --model ID        an installed model other than the selected one
         --models DIR      the models folder (default: LOCALPHOTO_DENOISE_MODELS, else this user's)
-        --listen ADDR     address:port to listen on (default 127.0.0.1:7990)
+        --listen ADDR     address:port to listen on (default 127.0.0.1:7990), e.g. 100.101.102.103:7990
+        --all-interfaces  allow an address that is every interface (0.0.0.0, [::]); firewall the port
+                          to your VPN/LAN
         --token-env VAR   environment variable holding the shared token, ≥ 16 characters
                           (default LOCALPHOTO_DENOISE_TOKEN)
         --run-on WHERE    auto (default), gpu or cpu

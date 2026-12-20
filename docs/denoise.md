@@ -151,8 +151,9 @@ run the same model file: the client compares the manifest's SHA-256 (or the file
 and the server checks it again for every tile. `denoise.status` → `device.remote` reports the server's address, its
 device and whether it is used, or why not.
 
-**The protocol is not encrypted.** Listen on a VPN address (Tailscale, WireGuard) or a LAN, or bind every interface
-behind a firewall rule that admits only the VPN; never expose the port to the internet. Requests carry the shared
+**The protocol is not encrypted.** Listen on a VPN address (Tailscale, WireGuard) or a LAN address; never expose the
+port to the internet. An address that is every interface (`0.0.0.0`, `[::]` and their other spellings) is refused
+unless you add `--all-interfaces`, and then only behind a firewall rule that admits only the VPN. Requests carry the shared
 token (compared in constant time); the server refuses other models, other tile sizes, oversized headers and payloads
 (also ones that inflate past their tile) and caps concurrent connections (`--max-connections`, default 8).
 
