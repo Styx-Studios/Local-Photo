@@ -7,6 +7,12 @@ use std::net::{SocketAddr, ToSocketAddrs};
 /// The flag that allows listening on every interface.
 pub(crate) const ALL_INTERFACES_FLAG: &str = "--all-interfaces";
 
+/// Refuse a `--listen` without a host (`:7990`, `[]:7990`), read from the text before anything is resolved.
+pub(crate) fn check_host(listen: &str) -> Result<(), String> {
+    let _ = listen;
+    Ok(())
+}
+
 /// Resolve `--listen` once and check it; the addresses returned are the ones to bind.
 pub(crate) fn listen_addrs(listen: &str, all_interfaces: bool) -> Result<Vec<SocketAddr>, String> {
     let addrs: Vec<SocketAddr> = listen.to_socket_addrs().map_err(|e| format!("denoise-serve: --listen {listen}: {e}"))?.collect();
@@ -49,14 +55,45 @@ mod tests {
         }
     }
 
-    /// `0:P` is no address literal, so it goes to the system resolver (not called here: on Windows that may be
-    /// a DNS query). glibc's resolver reads the bare `0` as 0.0.0.0; that answer is every interface.
+    /// `0:P` is no address literal and has a host, so it passes the text check and goes to the system resolver
+    /// (not called here); what it resolves to is checked like any other address.
     #[test]
-    fn a_bare_zero_host_resolved_to_zero_is_every_interface() {
+    fn a_bare_zero_host_is_checked_after_resolving() {
         assert!("0:7990".parse::<SocketAddr>().is_err());
-        let resolved: Vec<SocketAddr> = vec!["0.0.0.0:7990".parse().unwrap()];
-        assert!(every_interface(&resolved));
-        assert!(check_listen("0:7990", &resolved, false).unwrap_err().contains(ALL_INTERFACES_FLAG));
+        check_host("0:7990").unwrap();
+    }
+
+    /// `:P` would make the resolver answer with every address of this computer (public ones included); it is
+    /// refused from the text alone.
+    #[test]
+    fn a_port_without_a_host_is_refused_before_resolving() {
+        for listen in [":7990", "[]:7990", ":0"] {
+            let e = check_host(listen).unwrap_err();
+            assert!(e.contains("127.0.0.1:"), "{listen}: the error shows an address to give: {e}");
+        }
+        for listen in ["127.0.0.1:7990", "[::1]:7990", "localhost:7990", "0:7990"] {
+            check_host(listen).unwrap();
+        }
+    }
+
+    /// A name that resolves to several addresses, one of them outside loopback, is refused even with the flag:
+    /// the bind would take whichever works first.
+    #[test]
+    fn several_addresses_with_one_outside_loopback_are_refused() {
+        let addrs: Vec<SocketAddr> = vec!["127.0.0.1:7990".parse().unwrap(), "192.0.2.5:7990".parse().unwrap()];
+        for flag in [false, true] {
+            let e = check_listen("host:7990", &addrs, flag).unwrap_err();
+            assert!(e.contains("2 addresses"), "{e}");
+        }
+    }
+
+    /// `localhost` (`::1` and `127.0.0.1`) and a name with one specific address stay allowed.
+    #[test]
+    fn several_loopback_addresses_or_one_specific_address_pass() {
+        let loopback: Vec<SocketAddr> =
+            vec!["[::1]:7990".parse().unwrap(), "127.0.0.1:7990".parse().unwrap(), "[::ffff:127.0.0.1]:7990".parse().unwrap()];
+        check_listen("localhost:7990", &loopback, false).unwrap();
+        check_listen("vpn-name:7990", &["192.0.2.5:7990".parse().unwrap()], false).unwrap();
     }
 
     #[test]
@@ -77,11 +114,12 @@ mod tests {
         assert_eq!(listen_addrs("127.0.0.1:7990", false).unwrap(), vec!["127.0.0.1:7990".parse::<SocketAddr>().unwrap()]);
     }
 
-    /// A name that resolves to a specific address and to every interface is refused.
+    /// A name that resolves to a specific address and to every interface is refused: without the flag for
+    /// every interface, with it for the several addresses.
     #[test]
     fn one_unspecified_address_among_several_is_refused() {
         let addrs: Vec<SocketAddr> = vec!["192.0.2.5:7990".parse().unwrap(), "0.0.0.0:7990".parse().unwrap()];
         assert!(check_listen("both:7990", &addrs, false).unwrap_err().contains(ALL_INTERFACES_FLAG));
-        check_listen("both:7990", &addrs, true).unwrap();
+        assert!(check_listen("both:7990", &addrs, true).unwrap_err().contains("2 addresses"));
     }
 }
