@@ -17,7 +17,6 @@
 
 mod alloc_release;
 #[cfg(feature = "denoise")]
-#[allow(dead_code)]
 mod listen;
 
 use std::io::Write;
@@ -1037,6 +1036,7 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
     let mut token_env = "LOCALPHOTO_DENOISE_TOKEN".to_string();
     let mut run_on = RunOn::Auto;
     let mut max_connections = 8usize;
+    let mut all_interfaces = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -1044,6 +1044,7 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
             "--models" => dir = Some(take_value(args, &mut i, "--models")?.to_string()),
             "--listen" => listen = take_value(args, &mut i, "--listen")?.to_string(),
             "--token-env" => token_env = take_value(args, &mut i, "--token-env")?.to_string(),
+            listen::ALL_INTERFACES_FLAG => all_interfaces = true,
             "--run-on" => {
                 let v = take_value(args, &mut i, "--run-on")?;
                 run_on = RunOn::parse(v).ok_or_else(|| format!("--run-on expects auto, gpu or cpu, not `{v}`"))?;
@@ -1055,11 +1056,14 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
         }
         i += 1;
     }
+    // The arguments first (the address, resolved once), then the token, then the model; the socket opens last,
+    // on the addresses that were checked.
+    let addrs = listen::listen_addrs(&listen, all_interfaces)?;
     let token = std::env::var(&token_env).map_err(|_| format!("denoise-serve: set the shared token in ${token_env}"))?;
     let s = localphoto_engine::denoise::serving(dir.as_deref().map(Path::new), model.as_deref(), run_on)?;
-    let listener = std::net::TcpListener::bind(&listen).map_err(|e| format!("denoise-serve: {listen}: {e}"))?;
+    let listener = std::net::TcpListener::bind(&addrs[..]).map_err(|e| format!("denoise-serve: {listen}: {e}"))?;
     eprintln!("localphoto-cli denoise-serve: {} {} ({}) on {listen} via {}", s.model.id, s.model.version, s.model.sha256, s.device);
-    if listen.starts_with("0.0.0.0") || listen.starts_with("[::]") {
+    if listen::every_interface(&addrs) {
         eprintln!("localphoto-cli denoise-serve: listening on every interface; firewall the port to your VPN/LAN (the protocol is not encrypted)");
     }
     let opts = ServerOptions { token, max_connections, ..Default::default() };

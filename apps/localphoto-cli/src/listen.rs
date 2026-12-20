@@ -19,14 +19,19 @@ pub(crate) fn listen_addrs(listen: &str, all_interfaces: bool) -> Result<Vec<Soc
 
 /// Whether any of `addrs` is an unspecified address (every interface), IPv4-mapped IPv6 included.
 pub(crate) fn every_interface(addrs: &[SocketAddr]) -> bool {
-    let _ = addrs;
-    false
+    addrs.iter().any(|a| a.ip().to_canonical().is_unspecified())
 }
 
 /// Refuse every interface unless `all_interfaces` (the flag) was given.
 pub(crate) fn check_listen(listen: &str, addrs: &[SocketAddr], all_interfaces: bool) -> Result<(), String> {
-    let _ = (listen, addrs, all_interfaces);
-    Ok(())
+    if all_interfaces || !every_interface(addrs) {
+        return Ok(());
+    }
+    Err(format!(
+        "denoise-serve: --listen {listen} is every network interface, and the protocol is not encrypted. \
+         Listen on this computer's VPN or LAN address instead (e.g. its Tailscale IP: --listen 100.101.102.103:7990), \
+         or pass {ALL_INTERFACES_FLAG} and firewall the port to your VPN/LAN."
+    ))
 }
 
 #[cfg(test)]
