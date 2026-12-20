@@ -1064,8 +1064,12 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
     let token = std::env::var(&token_env).map_err(|_| format!("denoise-serve: set the shared token in ${token_env}"))?;
     let s = localphoto_engine::denoise::serving(dir.as_deref().map(Path::new), model.as_deref(), run_on)?;
     let listener = std::net::TcpListener::bind(&addrs[..]).map_err(|e| format!("denoise-serve: {listen}: {e}"))?;
-    eprintln!("localphoto-cli denoise-serve: {} {} ({}) on {listen} via {}", s.model.id, s.model.version, s.model.sha256, s.device);
-    if listen::every_interface(&addrs) {
+    let bound = listener.local_addr().map_err(|e| format!("denoise-serve: {listen}: {e}"))?;
+    eprintln!(
+        "localphoto-cli denoise-serve: {} {} ({}) on {bound} (--listen {listen}) via {}",
+        s.model.id, s.model.version, s.model.sha256, s.device
+    );
+    if listen::every_interface(&[bound]) {
         eprintln!("localphoto-cli denoise-serve: listening on every interface; firewall the port to your VPN/LAN (the protocol is not encrypted)");
     }
     let opts = ServerOptions { token, max_connections, ..Default::default() };
