@@ -16,6 +16,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod alloc_release;
+#[cfg(feature = "denoise")]
+#[allow(dead_code)]
+mod listen;
 
 use std::io::Write;
 use std::path::Path;
