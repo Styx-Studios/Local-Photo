@@ -153,7 +153,9 @@ device and whether it is used, or why not.
 
 **The protocol is not encrypted.** Listen on a VPN address (Tailscale, WireGuard) or a LAN address; never expose the
 port to the internet. An address that is every interface (`0.0.0.0`, `[::]` and their other spellings) is refused
-unless you add `--all-interfaces`, and then only behind a firewall rule that admits only the VPN. Requests carry the shared
+unless you add `--all-interfaces`, and then only behind a firewall rule that admits only the VPN. `--listen` takes the
+address itself: a bare port (`:7990`) and a name that resolves to several addresses outside loopback are refused, with
+or without `--all-interfaces`; the server's first line shows the address it actually listens on. Requests carry the shared
 token (compared in constant time); the server refuses other models, other tile sizes, oversized headers and payloads
 (also ones that inflate past their tile) and caps concurrent connections (`--max-connections`, default 8).
 

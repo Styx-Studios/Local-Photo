@@ -102,7 +102,8 @@ USAGE:
       address (e.g. the Tailscale IP). Options:
         --model ID        an installed model other than the selected one
         --models DIR      the models folder (default: LOCALPHOTO_DENOISE_MODELS, else this user's)
-        --listen ADDR     address:port to listen on (default 127.0.0.1:7990), e.g. 100.101.102.103:7990
+        --listen ADDR     address:port to listen on (default 127.0.0.1:7990), e.g. 100.101.102.103:7990;
+                          the address itself: not a bare port, nor a name with several non-loopback addresses
         --all-interfaces  allow an address that is every interface (0.0.0.0, [::]); firewall the port
                           to your VPN/LAN
         --token-env VAR   environment variable holding the shared token, ≥ 16 characters
