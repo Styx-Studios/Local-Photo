@@ -38,7 +38,9 @@ the catalog, or in an XMP sidecar next to the file. The benchmark for behavior i
 - **Library health.** Find missing photos and relink them.
 - **The same commands everywhere.** The interface, `localphoto-cli`, the JSON-lines control channel and
   the MCP server dispatch the same command ids, so an agent can do what a person does
-  ([docs/control-protocol.md](docs/control-protocol.md), [docs/mcp.md](docs/mcp.md)).
+  ([docs/control-protocol.md](docs/control-protocol.md), [docs/mcp.md](docs/mcp.md)). The control channel is off
+  unless you ask for it, listens on this computer only, and asks every client for a token: a new random one on
+  every run, unless you choose it.
 - **Interchange.** XMP sidecars with Adobe `crs:` interop for metadata and develop settings, and import
   or export of presets, profiles, keywords and point curves ([docs/xmp-interop.md](docs/xmp-interop.md)).
 
@@ -111,8 +113,9 @@ Details: [docs/ai-masks.md](docs/ai-masks.md), [docs/denoise.md](docs/denoise.md
 
 Security notes, all checkable in this repository:
 
-- Every crate and binary except `crates/sysmem` declares `#![forbid(unsafe_code)]`. `sysmem` allows
-  `unsafe` for a single FFI call (macOS memory-pressure relief); only benchmark examples also opt in.
+- Every crate except `crates/sysmem` declares `#![forbid(unsafe_code)]`. `sysmem` allows `unsafe` for a
+  single FFI call (macOS memory-pressure relief), and the two binaries for one call each, which takes the
+  control token out of their environment before any thread exists; only benchmark examples also opt in.
   The vendored trees in `libs/` are not covered by this.
 - The raw decoders, the develop pipeline and the encoders are Rust; there is no LibRaw or dcraw.
 - TLS for the update check and the downloads is rustls with the suite's RustCrypto provider

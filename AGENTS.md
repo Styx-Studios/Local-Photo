@@ -68,8 +68,23 @@ changing anything:** the rules below are the summary, not the whole.
 `crates/mcp` (stdio server + headless/`Remote` over the loopback control channel) and
 `localphoto-cli mcp` (headless or `--connect [ADDR]`). The suite's shared crate is
 **`craft-mcp`** (source `local-libs`, mirror in `libs/craft-libs/crates/mcp`), used by `--connect`
-(bare port = loopback; public host refused). `run --script` accepts JSON Lines or an array of
-steps; `commands --search TEXT` filters the catalogue. **Debt**: the flags
+(bare port = loopback; public host refused) and by the app's control channel (`craft_mcp::control_auth`: the
+handshake, the token and the accept loop). `run --script` accepts JSON Lines or an array of
+steps; `commands --search TEXT` filters the catalogue.
+
+The first line of every connection to `127.0.0.1:PORT` (`localphoto --control PORT`) is
+`{"id":0,"method":"auth","params":{"token":"…"}}`, with the token of the file the app names in its log
+(`docs/control-protocol.md`, Authentication); `localphoto-cli … --connect` does it by itself. A taken port, an unusable
+token and an unknown `--…` option stop the app before its window. In the code:
+- `LOCALPHOTO_CONTROL_TOKEN` leaves the environment in the first statement of each `main`. That covers the programs the
+  library crates start (`engine`, `gpu`, `ui-egui`); the ones `apps/localphoto` starts also go through
+  `control_server::command`, which removes the variable again.
+- The token file goes when `main` drops the channel (`control_server::Control`). Code that ends the process elsewhere
+  while the window runs closes it first (`control_server::Handle`). Nothing in the app crate uses `eprintln!` once the
+  channel is open: it panics on a closed standard error; use `log`.
+- Tests keep every token in a `TestTokenDir`, and run the window binary only where it stops before the window.
+
+**Debt**: the flags
 `--automation-read-root`/`--automation-write-root` do not exist in this app yet. Docs: `docs/mcp.md`.
 
 ## Build
@@ -86,7 +101,7 @@ CJK fonts: the craft-fonts vendored in `assets/craft-fonts` is the build input
 Chinese/Japanese have no glyphs; releases always build with it.
 
 Technical code rules (never-crash, layers, everything is a command, tests):
-no `unsafe` outside `crates/sysmem`, no `unwrap`/`panic!` in production code,
+no `unsafe` outside `crates/sysmem` and the one `remove_var` at the top of each binary's `main`, no `unwrap`/`panic!` in production code,
 every input (file, command, MCP, preferences) is hostile until proven otherwise.
 
 ## Upstream and the `C:\Dev\storytold` folder

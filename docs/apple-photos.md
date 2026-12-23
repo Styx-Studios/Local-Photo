@@ -99,9 +99,9 @@ prompt (`packaging/macos/Info.plist.in`). Without them macOS refuses the events 
 not only files it exported. So any client of the control port or the MCP server can put any readable image or
 video on the Mac into the user's Photos library, and from there into iCloud Photos when that is on. macOS asks
 for the Automation permission once per app, not per import, so after the first Allow nothing asks again. The
-control port listens on 127.0.0.1 only and has no authentication ([control-protocol.md](control-protocol.md)),
-so any program on this Mac that can connect to it can do this, including programs of other users logged in to
-the Mac. The MCP server talks only to the program that started it (stdio). Treat giving an agent the MCP server
+control port listens on 127.0.0.1 only and asks for a token that the app writes to a file only you can read
+([control-protocol.md](control-protocol.md#authentication)), so any program running as you can do this while the port
+is on; programs of other users logged in to the Mac can't. The MCP server talks only to the program that started it (stdio). Treat giving an agent the MCP server
 or the control port as giving it this too, and turn the control port on only when you need it.
 
 ## When it doesn't work
@@ -148,7 +148,7 @@ new empty library first: hold ⌥ while opening Photos ▸ Create New).
    "photosAlbum=$(printf 'two\nlines')"`. Expected: albums named exactly so; nothing else happens.
 10. The window stays responsive: start the app with `open target/macos-package/Local Photo.app --args --demo
     --control 18999`, then send `{"method": "engine.execute", "params": {"command": "export.addToPhotos",
-    "params": {"paths": ["/tmp/lc-photos/<file>.jpg"]}}}` to port 18999 (`docs/control-protocol.md`).
+    "params": {"paths": ["/tmp/lc-photos/<file>.jpg"]}}}` to port 18999, after the handshake (`docs/control-protocol.md`).
     Expected: an immediate `{"job": …, "running": true}`; the app keeps responding; a toast when Photos is done;
     `export.photosImports` then shows the outcome.
 11. Agents: `localphoto-cli run --demo app.export dir=/tmp/lc-photos addToPhotos=true photosAlbum=CLI` (allow

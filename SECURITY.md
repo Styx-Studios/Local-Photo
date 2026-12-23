@@ -50,4 +50,4 @@ General bugs without a security impact should use the project's normal issue and
 
 ## Current limitations
 
-The control channel (`localphoto --control PORT`) listens on loopback only and has no authentication, so any local process can drive the app while it is enabled; only enable it when you need it ([control-protocol.md](docs/control-protocol.md)).
+The control channel (`localphoto --control PORT`) listens on loopback only, and every connection must prove the run's token before anything it sends runs ([control-protocol.md](docs/control-protocol.md#authentication)). The token does not protect against programs running as the same user, which can read the file it is written to. A client that has it can do whatever the app can, including reading and writing any file the user can; only enable the channel when you need it.

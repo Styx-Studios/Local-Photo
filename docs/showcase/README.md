@@ -15,4 +15,5 @@ python3 docs/showcase/run.py docs/showcase/demo.jsonl
 for f in docs/images/*.png; do sips -s format jpeg -s formatOptions 82 "$f" --out "${f%.png}.jpg" && rm "$f"; done
 ```
 
-`run.py` sends each JSON line (`{"method":…,"params":…}` or `{"sleep": seconds}`) to `127.0.0.1:7980`.
+`run.py` sends each JSON line (`{"method":…,"params":…}` or `{"sleep": seconds}`) to `127.0.0.1:7980`, after the
+[handshake](../control-protocol.md#authentication): the token is `LOCALPHOTO_CONTROL_TOKEN`'s, else the one the app wrote for the port.

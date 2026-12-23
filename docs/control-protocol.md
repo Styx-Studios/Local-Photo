@@ -1,7 +1,11 @@
 # Control protocol
 
 `localphoto --control 7980` (or `LOCALPHOTO_CONTROL_PORT=7980`) starts a JSON-lines server on
-`127.0.0.1:7980` (loopback only). One request per line, one reply per line, in order:
+`127.0.0.1:7980` (loopback only). The port is a number from 1 to 65535 (`--control=7980` works too), given
+once; anything else stops the app before it starts. So does a port that is already taken, and a token that
+can't be set up: the app says why on standard error and in `localphoto.log`, and its window never opens. That
+is also how it goes when the port comes from the variable: with `LOCALPHOTO_CONTROL_PORT` always set, a second
+window doesn't open. After the [handshake](#authentication), one request per line, one reply per line, in order:
 
 ```text
 → {"id": 1, "method": "engine.execute", "params": {"command": "photo.rate", "params": {"rating": 4}}}
@@ -9,7 +13,9 @@
 ← {"id": 2, "ok": false, "error": "unknown command `nope`"}
 ```
 
-Requests are answered on the UI thread between frames (timeout 60 s). A request is given up
+Requests are answered on the UI thread between frames (timeout 60 s). The port opens before the library is
+loaded and the window exists: a request that comes that early waits for the window, and if there is none after
+60 s it gets `the app is still starting: …` and never runs. Once the window is there, a request is given up
 if the app has not started it and draws no frame for 5 s. Synthetic pointer input is fed one event
 per frame; the same 5 s limit is a delivery stall, restarted whenever the app consumes a batch, so a
 many-step drag on a slow frame is not cut off while an app that stops drawing still fails. The reply is then `{"ok": false, "error": "the app drew no frame for 5 s, …"}`,
@@ -36,11 +42,65 @@ optional; blank lines are skipped). Anything else — text that isn't JSON, a JS
 `method`, invalid UTF-8, or a line longer than 4 MiB — gets one error reply
 (`{"ok": false, "error": "… closing the connection"}`) and the server **closes the connection**; nothing sent after
 it on that connection runs. This keeps an HTTP request (for example a web page's cross-origin `fetch` to
-`127.0.0.1:<port>`) from smuggling a command in its body: its request line is rejected first. Junk never reaches the
-UI thread, and at most 16 connections are served at once (further ones get an error line and are closed). Clients
-that hit an error reply should reconnect. The port has no authentication, so only enable it when you need it. The MCP server's connect
-mode ([mcp.md](mcp.md)) is a thin layer over this channel. Implementation:
-`crates/ui-egui/src/control.rs` (methods) and `apps/localphoto/src/control_server.rs` (transport).
+`127.0.0.1:<port>`) from smuggling a command in its body: its request line is not the handshake. Junk never reaches
+the UI thread. Clients that hit an error reply should reconnect. A client that stops reading its reply for 60 seconds is disconnected.
+The MCP server's connect mode ([mcp.md](mcp.md)) is a thin layer over this channel. Implementation:
+`crates/ui-egui/src/control.rs` (methods) and `apps/localphoto/src/control_server.rs` (transport); the handshake and
+the accept loop are the suite's (`craft_mcp::control_auth`, `libs/craft-libs/crates/mcp`).
+
+## Authentication
+
+Any program on the computer can reach a loopback port, so the first line of every connection must prove the
+run's token. Nothing else runs before it:
+
+```json
+{"id": 1, "method": "auth", "params": {"token": "<token>"}}
+```
+
+The answer is `{"id": 1, "ok": true, "result": {"authenticated": true}}`, and requests follow on the same
+connection; they may be sent in the same write as the handshake. Any other first line, and a wrong token, gets
+`{"ok": false, "error": "authentication required"}` and the connection is closed: what was sent after it never runs.
+
+The token is the first of these that is there:
+
+1. `--control-token <token>` (at least 16 bytes; other users of the computer may see it in the process list);
+2. the variable `LOCALPHOTO_CONTROL_TOKEN`, read only without the flag; an invalid value stops the app. The app
+   takes it out of its environment as it starts, so no program it opens inherits it;
+3. a random one for this run, written to `control-<port>.token` in the user's own folder:
+   `%USERPROFILE%\.localphoto` on Windows, `$XDG_RUNTIME_DIR/localphoto`, else `~/.cache/localphoto`, elsewhere. The
+   file is readable by the user only.
+
+The app logs where the token is (on standard error and in `localphoto.log`; a `--memory` session has no log
+file), never the token. The file is removed when the app closes. It stays when the process is killed or the
+session ends under it; the next run on that port replaces it.
+
+`--control-token` without a control port is an error. So is an option the app doesn't know: it stops before
+anything opens, naming the option without its value, which may be a mistyped token. A file whose name starts
+with `--` is given as `./--name`. `--control-token-file` belongs to `localphoto-cli`, not to the app.
+
+A generated token lasts as long as the process that wrote it, so a client that keeps it must read the file
+again when the app has started again:
+
+- After a graphics failure at startup the app starts itself again with the same arguments, and with the
+  variable. A chosen token stays; a generated one is new.
+- After an update installs itself the app starts without the arguments it had: `--control` and
+  `--control-token` are gone, and so is the token in `LOCALPHOTO_CONTROL_TOKEN`, which the app took out of its
+  environment. The channel comes back only where the new process still has `LOCALPHOTO_CONTROL_PORT`, with a
+  generated token. Start the app yourself after an update to have the channel as it was.
+
+`localphoto-cli mcp --connect <port>` and `localphoto-cli run --connect <port>` do the handshake themselves
+([MCP server](mcp.md#connecting-to-the-app)). By hand:
+
+```sh
+token=$(cat "$HOME/.cache/localphoto/control-7980.token")   # or $XDG_RUNTIME_DIR/localphoto/control-7980.token
+printf '%s\n' "{\"id\":1,\"method\":\"auth\",\"params\":{\"token\":\"$token\"}}" '{"id":2,"method":"ui.inspect"}' | nc 127.0.0.1 7980
+```
+
+At most 16 authenticated connections are served at once; a further one, with the right token, gets
+`{"ok": false, "error": "busy: too many control connections"}` and is closed. Up to 16 more may be proving their
+token, each within 10 seconds; past that the answer is `busy: too many connections waiting to authenticate`. After
+`busy`, nothing was run: retry later. The token is the same for every client and gives the whole channel,
+which reads and writes the files your account can: give it only to programs you trust with that.
 
 ## Isolated automation profiles
 
@@ -244,7 +304,7 @@ library without asking.
 
 External apps can use this channel to send commands and poll the running desktop app for feedback
 (e.g. knob values or LEDs). Start the app with `--control PORT`, then keep a JSON-lines connection to
-`127.0.0.1:PORT`. Discover command ids, parameters and current enablement with `engine.commands`;
+`127.0.0.1:PORT`, with the [handshake](#authentication) as its first line. Discover command ids, parameters and current enablement with `engine.commands`;
 use control ids and ranges from `develop.controls` rather than translated labels or widget positions.
 
 | Task | Command through `engine.execute` | Result / effect |

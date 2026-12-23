@@ -16,6 +16,26 @@ It runs in one of two modes:
 A bare port means `127.0.0.1` (where the app listens); a host that isn't loopback is refused before
 anything connects.
 
+## Connecting to the app
+
+The app runs nothing for a client that doesn't prove its [token](control-protocol.md#authentication) first.
+`mcp --connect` and `run --connect` send it on every connection, and take the first of these that is there:
+
+1. `--control-token <token>`, the token given to the app with the same flag, or `--control-token-file <file>`, a
+   file that holds it (one or the other);
+2. the variable `LOCALPHOTO_CONTROL_TOKEN`, which, unlike a flag, does not show in the process list;
+3. the file the app wrote for that port, when the same user started it with `--control <port>`: nothing needs to
+   be given.
+
+With the variable set and an app that generated its own token, the variable's is the one sent, and the app
+refuses the connection: unset it, or name the app's file with `--control-token-file`.
+
+The two flags need `--connect`: a headless session has no control channel. `mcp --connect` starts even when the
+app is not running yet and connects on the first call; the app's file is read again on every connection, so an
+app that restarts with a new generated token is found again. An address that isn't loopback, a token that is
+refused or can't be used, and another program at the port end it at once, with the reason on stderr.
+`run --connect` needs the app running.
+
 ## File confinement
 
 This app does **not** accept the suite's `--automation-read-root` / `--automation-write-root` yet:
@@ -30,16 +50,15 @@ is open in one program at a time (`catalog.lock` in the library folder): while t
 it open, `--library` on the same folder fails with "This library is already open in Local Photo
 (process N …)" — use connect mode to work with the running app instead;
 `--demo` starts the headless session with the procedurally generated demo library;
-`--compact` lists only the helper tools (see below). In connect mode the server starts even when
-the app is not running yet and connects on the first call (and reconnects if the app restarts).
-A request is sent again only when it never reached the app. If the connection drops after a request
-was sent but before its reply, the tool fails with "the outcome is unknown" and nothing is resent, so a
-command such as undo can't run twice: check the app's state before retrying. Replies must be
-newline-terminated, at most 64 MiB before the newline (including encoded previews/screenshots),
-and carry the request's integer `id`, a boolean `ok`, and either a `result` or a string `error`.
-A malformed, incomplete, oversized or mismatched reply also closes the connection and reports
-an unknown outcome without resending. An idless `ok: false` with a string `error` is preserved
-as a pre-dispatch refusal (for example, too many control connections); the next call reconnects.
+`--compact` lists only the helper tools (see below).
+
+In connect mode a request is never sent twice. If the connection drops after a request was sent but
+before its reply, the tool fails saying that the operation may have completed, so a command such as undo
+can't run twice: check the app's state before retrying. Replies must be newline-terminated, at most
+256 MiB (including encoded previews/screenshots), and carry the request's integer `id`. A malformed,
+incomplete, oversized or mismatched reply also closes the connection and reports the same unknown
+outcome. An `ok: false` without an `id` is the app refusing the connection (for example, too many control
+connections): nothing was run, and the next call reconnects.
 
 Logs go to stderr; stdout carries only protocol messages.
 
