@@ -82,6 +82,9 @@ token and an unknown `--…` option stop the app before its window. In the code:
 - The token file goes when `main` drops the channel (`control_server::Control`). Code that ends the process elsewhere
   while the window runs closes it first (`control_server::Handle`). Nothing in the app crate uses `eprintln!` once the
   channel is open: it panics on a closed standard error; use `log`.
+- A connection is served from the stream the gate accepted, never from a `try_clone` of it
+  (`control_server::serve_connection`): on Windows a copy is inheritable, and a program the app opens would hold the
+  connection after the app closes.
 - Tests keep every token in a `TestTokenDir`, and run the window binary only where it stops before the window.
 
 **Debt**: the flags

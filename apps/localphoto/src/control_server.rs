@@ -18,7 +18,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -173,11 +173,12 @@ impl Control {
         }
         let (tx, requests) = channel::<ControlRequest>();
         let ui: Arc<OnceLock<egui::Context>> = Arc::default();
+        let idle = limits.idle_timeout;
         let gate = Gate::with_limits(token.token().clone(), limits).on_event(reporter());
         let (refusing, window) = (gate.clone(), Arc::clone(&ui));
         let accepting = gate
-            .spawn(listener, move |mut reader, mut writer| {
-                let refused = serve_lines(&mut reader, &mut writer, |method, params| {
+            .spawn(listener, move |reader, stream| {
+                serve_connection(&refusing, reader, stream, idle, |method, params| {
                     let (req, rrx) = ControlRequest::new(method, params);
                     let state = Arc::clone(&req.state);
                     tx.send(req).ok()?;
@@ -190,9 +191,6 @@ impl Control {
                     let frames = || window.get().map(egui::Context::cumulative_pass_nr);
                     Some(await_reply(&rrx, &state, frames, wake, NO_FRAMES_AFTER, REPLY_TIMEOUT))
                 });
-                if let Some(why) = refused {
-                    refusing.refuse_and_close(&mut reader, &mut writer, &why);
-                }
             })
             .map_err(|e| format!("cannot start the control listener: {e}"))?;
         // The log goes to standard error and to the log file: the Windows build has only the file. (Not
@@ -369,6 +367,40 @@ fn read_bounded_line(reader: &mut impl BufRead, buf: &mut Vec<u8>, max: usize) -
     }
     // Last line without a newline, then end of stream.
     Ok(true)
+}
+
+/// Serve one authenticated client until it leaves, the app does, or it sends what is not a request.
+///
+/// Reads and writes go through the one `stream` (`&TcpStream` is `Read` and `Write`), not the pair
+/// the gate hands over: on Windows `reader`'s socket, a `try_clone`, is an inheritable handle, so
+/// every program the app starts while a client is connected (a link in the browser, Show in
+/// Explorer, an external editor) would keep a copy of the connection, and the client would see the
+/// app close only when that program exits.
+fn serve_connection(
+    gate: &Gate,
+    reader: BufReader<TcpStream>,
+    mut stream: TcpStream,
+    idle: Option<Duration>,
+    handle: impl FnMut(String, Value) -> Option<Value>,
+) {
+    // What came with the handshake and is already out of the socket.
+    let early = reader.buffer().to_vec();
+    drop(reader);
+    // The gate set it on `reader`'s handle; on Windows the two don't share it.
+    if let Err(e) = stream.set_read_timeout(idle) {
+        log::warn!("control connection closed: could not set its idle timeout: {e}");
+        return;
+    }
+    let refused = serve_lines(&mut BufReader::new(early.as_slice().chain(&stream)), &mut &stream, handle);
+    if let Some(why) = refused
+        && let Ok(copy) = stream.try_clone()
+    {
+        // A copy again, for the moment it takes to say why and let the client read it.
+        gate.refuse_and_close(&mut BufReader::new(copy), &mut stream, &why);
+    }
+    // Ends the connection itself, not just this handle: a program started during the handshake has
+    // a copy too. Fails when the client is gone.
+    let _ = stream.shutdown(Shutdown::Write);
 }
 
 /// Serve requests from `reader`, answering on `out`, until the peer closes, `handle` returns `None`
