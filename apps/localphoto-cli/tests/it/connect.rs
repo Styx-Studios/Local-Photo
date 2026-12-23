@@ -186,7 +186,7 @@ fn main_takes_the_token_variable_away_first() {
     let src = include_str!("../../src/main.rs");
     let main = src.split("\nfn main() ").nth(1).unwrap();
     let removed = main.find("std::env::remove_var(name.env_var())").expect("`main` leaves the variable in the environment");
-    for later in ["alloc_release::install()", "std::env::args()"] {
+    for later in ["alloc_release::install()", "std::env::args_os()"] {
         assert!(removed < main.find(later).unwrap(), "`{later}` runs before the variable is gone");
     }
 }

@@ -2,7 +2,6 @@
 //! behind the suite's gate. Every token lives in a `TestTokenDir`, removed when the test ends, never
 //! in the user's profile; no test reads `LOCALPHOTO_CONTROL_TOKEN` or the default port.
 
-use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use craft_mcp::control_auth::testing::TestTokenDir;
@@ -26,16 +25,22 @@ fn short_idle() -> AuthLimits {
 
 /// The channel on a free port before the window, its token generated in `tokens`; and the port.
 fn listen_in(tokens: &TokenDir, limits: AuthLimits) -> (Control, Requests, u16) {
-    let control = Control::new(None);
+    listen_with(tokens, limits, None)
+}
+
+/// [`listen_in`] for an app that was started with `variable`. (The token is generated all the same.)
+fn listen_with(tokens: &TokenDir, limits: AuthLimits, variable: Option<OsString>) -> (Control, Requests, u16) {
+    let control = Control::new(variable);
     let listener = bind(0, Duration::ZERO).unwrap();
     let port = listener.local_addr().unwrap().port();
     let requests = control.serve(listener, limits, |l| ServerToken::establish_with(l, None, Some(tokens))).unwrap();
     (control, requests, port)
 }
 
-/// An open channel for the tests of `main.rs`, its token file in `folder`.
-pub fn open_channel_in(folder: std::path::PathBuf) -> Control {
-    listen_in(&TokenDir::at(folder), short_limits()).0
+/// An open channel for the tests of other modules, its token file in `folder`, in an app started with
+/// `variable`.
+pub fn open_channel_in(folder: std::path::PathBuf, variable: Option<OsString>) -> Control {
+    listen_with(&TokenDir::at(folder), short_limits(), variable).0
 }
 
 /// [`listen_in`] `tmp`, with a window attached.
@@ -321,7 +326,7 @@ fn main_takes_the_token_variable_away_first() {
     let src = include_str!("../main.rs");
     let main = src.split("\nfn main() ").nth(1).unwrap();
     let removed = main.find("std::env::remove_var(name.env_var())").expect("`main` leaves the variable in the environment");
-    for later in ["self_update::finish(", "logging::install()", "record_panics(", "alloc_release::install()", "std::env::args()"] {
+    for later in ["self_update::finish(", "logging::install()", "record_panics(", "alloc_release::install()", "std::env::args_os()"] {
         assert!(removed < main.find(later).unwrap(), "`{later}` runs before the variable is gone");
     }
 }
@@ -360,8 +365,11 @@ fn a_request_before_the_window_is_answered_after_attach() {
 #[test]
 fn opening_the_channel_logs_the_token_file() {
     let tmp = TestTokenDir::new("log").unwrap();
-    // The only test of this binary that installs the app's logger.
-    let log = crate::logging::install().unwrap().attach_dir(&tmp.path().join("logs")).unwrap();
+    // The only test of this binary that installs the app's logger; not with the user's own filter.
+    let log = crate::logging::install_with(crate::logging::Filter::parse(crate::logging::DEFAULT_FILTER))
+        .unwrap()
+        .attach_dir(&tmp.path().join("logs"))
+        .unwrap();
     let (_control, _requests, port) = open_in(&tmp, short_limits());
     let text = std::fs::read_to_string(log).unwrap();
     let file = tmp.tokens().file_for_port(port);

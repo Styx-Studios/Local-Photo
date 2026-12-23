@@ -85,6 +85,7 @@ token and an unknown `--…` option stop the app before its window. In the code:
 - A connection is served from the stream the gate accepted, never from a `try_clone` of it
   (`control_server::serve_connection`): on Windows a copy is inheritable, and a program the app opens would hold the
   connection after the app closes.
+- Both binaries read `args_os`: `std::env::args` panics on an argument that isn't text, printing what may be a token.
 - Tests keep every token in a `TestTokenDir`, and run the window binary only where it stops before the window.
 
 **Debt**: the flags

@@ -165,6 +165,12 @@ fn unknown_option(arg: &str) -> String {
     format!("unknown option `{}`", arg.split_once('=').map_or(arg, |(name, _)| name))
 }
 
+/// The arguments as text. The error names the first one that isn't by its place: `std::env::args`
+/// would panic on it, printing what may be a token.
+fn text_args(args: impl Iterator<Item = OsString>) -> Result<Vec<String>, String> {
+    args.enumerate().map(|(i, arg)| arg.into_string().map_err(|_| format!("argument {} is not valid Unicode text", i + 1))).collect()
+}
+
 fn main() -> ExitCode {
     // The control token's variable leaves the environment first thing, in every mode, so no process
     // this one starts inherits it; `--connect` gets the value.
@@ -197,7 +203,13 @@ fn main() -> ExitCode {
     // Warnings (a GPU render redone on the CPU, an unknown backend name) on stderr; LOCALPHOTO_LOG
     // or RUST_LOG picks another level (#168).
     localphoto_engine::logging::install("localphoto-cli");
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = match text_args(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("localphoto-cli: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let r = match args.first().map(String::as_str) {
         Some("run") => run(&args[1..], token_variable),
         Some("mcp") => mcp(&args[1..], token_variable),

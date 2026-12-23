@@ -33,7 +33,9 @@ refuses the connection: unset it, or name the app's file with `--control-token-f
 The two flags need `--connect`: a headless session has no control channel. `mcp --connect` starts even when the
 app is not running yet and connects on the first call; the app's file is read again on every connection, so an
 app that restarts with a new generated token is found again. An address that isn't loopback, a token that is
-refused or can't be used, and another program at the port end it at once, with the reason on stderr.
+refused or can't be used, and another program that answers at the port end it at once, with the reason on
+stderr. A program at the port that accepts the connection and says nothing delays the start: the server begins to
+serve only after 30 seconds, the time an app has to answer the token.
 `run --connect` needs the app running.
 
 ## File confinement
@@ -54,10 +56,11 @@ it open, `--library` on the same folder fails with "This library is already open
 
 In connect mode a request is never sent twice. If the connection drops after a request was sent but
 before its reply, the tool fails saying that the operation may have completed, so a command such as undo
-can't run twice: check the app's state before retrying. Replies must be newline-terminated, at most
-256 MiB (including encoded previews/screenshots), and carry the request's integer `id`. A malformed,
-incomplete, oversized or mismatched reply also closes the connection and reports the same unknown
-outcome. An `ok: false` without an `id` is the app refusing the connection (for example, too many control
+can't run twice: check the app's state before retrying. A reply is one line of JSON, at most 256 MiB
+(including encoded previews/screenshots), with the request's integer `id`; its line end may be missing when the
+app closes the connection right after it. A malformed, incomplete, oversized or mismatched reply also closes
+the connection and reports the same unknown outcome. With the right `id`, `ok: true` is the result and anything
+else the command's error (`unknown error` when the reply has no `error` text). An `ok: false` without an `id` is the app refusing the connection (for example, too many control
 connections): nothing was run, and the next call reconnects.
 
 Logs go to stderr; stdout carries only protocol messages.

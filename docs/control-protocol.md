@@ -67,8 +67,9 @@ The token is the first of these that is there:
 2. the variable `LOCALPHOTO_CONTROL_TOKEN`, read only without the flag; an invalid value stops the app. The app
    takes it out of its environment as it starts, so no program it opens inherits it;
 3. a random one for this run, written to `control-<port>.token` in the user's own folder:
-   `%USERPROFILE%\.localphoto` on Windows, `$XDG_RUNTIME_DIR/localphoto`, else `~/.cache/localphoto`, elsewhere. The
-   file is readable by the user only.
+   `%USERPROFILE%\.localphoto` on Windows, `$XDG_RUNTIME_DIR/localphoto`, else `~/.cache/localphoto`, elsewhere. On
+   Linux and macOS only the user can read the file; on Windows it has the permissions of the user's profile, which
+   the computer's administrators and `SYSTEM` can read too.
 
 The app logs where the token is (on standard error and in `localphoto.log`; a `--memory` session has no log
 file), never the token. The file is removed when the app closes. It stays when the process is killed or the
@@ -76,7 +77,8 @@ session ends under it; the next run on that port replaces it.
 
 `--control-token` without a control port is an error. So is an option the app doesn't know: it stops before
 anything opens, naming the option without its value, which may be a mistyped token. A file whose name starts
-with `--` is given as `./--name`. `--control-token-file` belongs to `localphoto-cli`, not to the app.
+with `--` is given as `./--name`. `--control-token-file` belongs to `localphoto-cli`, not to the app. An argument that isn't valid Unicode text, a file
+name included, also stops the app; it says which argument by its position.
 
 A generated token lasts as long as the process that wrote it, so a client that keeps it must read the file
 again when the app has started again:

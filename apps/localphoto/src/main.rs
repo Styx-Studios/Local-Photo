@@ -818,9 +818,9 @@ localphoto — photo library + raw developer
 USAGE: localphoto [OPTIONS] [FILES/FOLDERS…]   (files and folders are imported)
 
 OPTIONS:
-  --library DIR    open (or create) this library (env LOCALPHOTO_LIBRARY; default: the last library opened, or
-                   a list of the recent ones with Settings > General > At launch: Ask me or Alt/Option held,
-                   else ~/Pictures/Local Photo Library)
+  --library DIR    open (or create) this library; --library=DIR works too (env LOCALPHOTO_LIBRARY; default: the
+                   last library opened, or a list of the recent ones with Settings > General > At launch: Ask me
+                   or Alt/Option held, else ~/Pictures/Local Photo Library)
   --no-demo        don't seed a new library with the procedural demo photos
   --memory         throwaway in-memory session (alias --demo); nothing is saved
   --control PORT   serve the JSON-lines control channel on 127.0.0.1:PORT (env LOCALPHOTO_CONTROL_PORT;
@@ -879,6 +879,23 @@ fn log_dir() -> Option<std::path::PathBuf> {
         return None;
     }
     config_dir().map(|d| d.join("logs"))
+}
+
+/// `--library DIR` or `--library=DIR`; the last one counts.
+#[derive(Default)]
+struct LibraryArg(Option<std::path::PathBuf>);
+
+impl LibraryArg {
+    /// Whether `arg` is `--library`. The next argument is its folder whatever it is.
+    fn consume(&mut self, arg: &str, args: &mut impl Iterator<Item = String>) -> bool {
+        let dir = match arg.split_once('=') {
+            None if arg == "--library" => args.next(),
+            Some(("--library", dir)) => Some(dir.to_owned()),
+            _ => return false,
+        };
+        self.0 = dir.map(std::path::PathBuf::from);
+        true
+    }
 }
 
 /// Opens the log file next to the settings and returns its path. None for a `--memory` session, which
@@ -950,21 +967,20 @@ fn main() -> eframe::Result {
         logging::record_panics(logger);
     }
     alloc_release::install();
-    let (control_token, args) = control_args::split_token(std::env::args().skip(1).collect());
+    let (args, not_text) = control_args::text_args(std::env::args_os().skip(1));
+    let (control_token, args) = control_args::split_token(args);
     let mut control = control_args::ControlArg::default();
-    let mut unknown: Option<String> = None;
+    let mut refused = not_text;
     let mut files = Vec::new();
     let mut seed_demo = true;
     let mut in_memory = false;
-    let mut library_dir: Option<std::path::PathBuf> = None;
+    let mut library = LibraryArg::default();
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
-        if control.consume(&a, &mut args) {
+        if control.consume(&a, &mut args) || library.consume(&a, &mut args) {
             continue;
         }
         match a.as_str() {
-            "--library" => library_dir = args.next().map(std::path::PathBuf::from),
-            o if o.starts_with("--library=") => library_dir = o.strip_prefix("--library=").map(std::path::PathBuf::from),
             "--no-demo" => seed_demo = false,
             "--memory" | "--demo" => in_memory = true,
             "--version" => {
@@ -975,16 +991,17 @@ fn main() -> eframe::Result {
                 print!("{HELP}");
                 return Ok(());
             }
-            o if o.starts_with("--") => unknown = unknown.or_else(|| control_args::unknown_option(o)),
+            o if o.starts_with("--") => refused = refused.or_else(|| control_args::unknown_option(o)),
             _ => files.push(a),
         }
     }
+    let library_dir = library.0;
     // The log file: opened after the arguments, so `--version` and `--help` leave no file behind.
     // Records logged until now are written to it first.
     let log_file = open_log(logger, in_memory);
-    // Before the library, the settings and the window: an option nobody knows, a port that can't be
-    // had and a token that can't be used stop the app here, with a message.
-    let channel = match unknown {
+    // Before the library, the settings and the window: an argument that isn't text, an option nobody
+    // knows, a port that can't be had and a token that can't be used stop the app here, with a message.
+    let channel = match refused {
         Some(why) => Err(why),
         None => control_args::control_channel(control.port(), std::env::var_os("LOCALPHOTO_CONTROL_PORT"), control_token),
     };
@@ -1660,13 +1677,31 @@ mod tests {
         assert!(asked.is_none_or(|wait| wait > std::time::Duration::from_secs(3600)), "at rest and remembered: {asked:?}");
     }
 
+    #[test]
+    fn library_takes_its_folder_in_either_form() {
+        let library = |args: &[&str]| {
+            let mut library = LibraryArg::default();
+            let mut args = args.iter().map(|a| (*a).to_owned());
+            while let Some(a) = args.next() {
+                assert!(library.consume(&a, &mut args), "{a}");
+            }
+            library.0
+        };
+        assert_eq!(library(&["--library", "D:/a b=c"]), Some("D:/a b=c".into()));
+        assert_eq!(library(&["--library=D:/a b=c"]), Some("D:/a b=c".into()));
+        assert_eq!(library(&["--library=one", "--library", "two"]), Some("two".into()));
+        assert_eq!(library(&["--library"]), None);
+        assert!(!LibraryArg::default().consume("--librar=x", &mut std::iter::empty()));
+        assert!(HELP.contains("--library=DIR"));
+    }
+
     /// #1331: on macOS the process ends inside `on_exit`, before eframe would tear the window down.
     /// The control channel is closed by then on every system: `main` may never get to drop it.
     /// The check runs in a child (this test binary again), since on macOS it ends the process.
     #[test]
     fn on_exit_ends_the_process_on_macos_with_the_control_channel_closed() {
         if let Some(tokens) = std::env::var_os("LOCALPHOTO_TEST_ON_EXIT").map(std::path::PathBuf::from) {
-            let control = control_server::tests::open_channel_in(tokens.clone());
+            let control = control_server::tests::open_channel_in(tokens.clone(), None);
             assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 1, "the token file");
             let app = LocalPhotoApp::new(localphoto_engine::Session::new(), Services::default());
             let mut app = App(

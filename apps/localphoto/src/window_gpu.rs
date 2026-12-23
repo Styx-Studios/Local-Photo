@@ -246,10 +246,15 @@ pub fn relaunch_after_failure(files: &Files, control: &Handle) -> bool {
     }
     let Ok(exe) = std::env::current_exe() else { return false };
     log::warn!("window: the renderer failed to start; starting again with the next one");
+    next_start(exe, tries, control).spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
+}
+
+/// This app started once more with the same arguments, given the `control` channel, closed here.
+fn next_start(exe: PathBuf, tries: u32, control: &Handle) -> std::process::Command {
     let mut next = std::process::Command::new(exe);
     next.args(std::env::args_os().skip(1)).env(RETRY_VAR, (tries + 1).to_string());
     control.hand_over(&mut next);
-    next.spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
+    next
 }
 
 #[cfg(test)]
@@ -261,6 +266,22 @@ mod tests {
         let d = std::env::temp_dir().join(format!("app-window-gpu-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    /// `main` took the token's variable out of the environment, so the next start has it only if it
+    /// is handed on; it also finds the port free.
+    #[test]
+    fn the_next_start_gets_the_control_channel() {
+        let tmp = craft_mcp::control_auth::testing::TestTokenDir::new("next-start").unwrap();
+        let tokens = tmp.path().join("tokens");
+        let token = std::ffi::OsString::from("a-token-the-user-chose-0123456789");
+        let control = crate::control_server::tests::open_channel_in(tokens.clone(), Some(token.clone()));
+        assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 1, "the channel is open");
+        let next = next_start(PathBuf::from("localphoto"), 1, &control.handle());
+        let env = |name: &str| next.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v);
+        assert_eq!(env("LOCALPHOTO_CONTROL_TOKEN"), Some(token.as_os_str()));
+        assert_eq!(env(RETRY_VAR), Some(std::ffi::OsStr::new("2")));
+        assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 0, "the channel is still open");
     }
 
     /// The marker names the renderer being started; left behind, the next start reads it as the

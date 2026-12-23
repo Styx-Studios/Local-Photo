@@ -2,11 +2,25 @@
 //! (`--control-token`) and the options nobody knows. All are decided once the whole command line is
 //! read, so `--help` and `--version` win, and before anything is opened: an app asked for a control
 //! channel doesn't run without it. No message repeats a value, which may be a token in the wrong
-//! place.
+//! place: an argument that isn't text at all is only counted ([`text_args`]).
 
 use std::ffi::OsString;
 
 use craft_mcp::control_auth::{TOKEN_FILE_FLAG, TOKEN_FLAG, Token, take_token_flag};
+
+/// The arguments that are text, and the error for the first one that isn't (a file name of another
+/// encoding on Linux, half a character on Windows). `std::env::args` would panic on it, printing it.
+pub fn text_args(args: impl Iterator<Item = OsString>) -> (Vec<String>, Option<String>) {
+    let mut error = None;
+    let text = args.enumerate().filter_map(|(i, arg)| {
+        let text = arg.into_string().ok();
+        if text.is_none() {
+            error.get_or_insert_with(|| format!("argument {} is not valid Unicode text", i + 1));
+        }
+        text
+    });
+    (text.collect(), error)
+}
 
 /// `--control PORT` or `--control=PORT`, given at most once.
 #[derive(Default)]

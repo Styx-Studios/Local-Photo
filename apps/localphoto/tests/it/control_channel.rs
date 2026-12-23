@@ -169,6 +169,17 @@ fn help_and_version_win_over_an_unknown_option() {
     }
 }
 
+/// Taken with its folder, not for an unknown option: the app gets as far as the port.
+#[test]
+fn the_library_is_given_in_either_form() {
+    let tmp = TestTokenDir::new("library").unwrap();
+    let (_held, port) = held_port();
+    for library in [&["--library", "photos"][..], &["--library=photos"]] {
+        let stderr = stops(&tmp, &[], &[library, &["--control", &port]].concat());
+        assert!(stderr.contains("failed to bind") && !stderr.contains("unknown option"), "{stderr}");
+    }
+}
+
 /// The token file is the client's option: the app says which are its own.
 #[test]
 fn the_token_file_option_is_the_clients() {

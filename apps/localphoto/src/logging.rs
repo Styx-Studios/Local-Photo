@@ -326,9 +326,13 @@ impl log::Log for AppLogger {
 /// Install the logger (filter from [`filter_spec`]); `None` when another logger was installed
 /// first. Call [`AppLogger::attach_dir`] (or [`AppLogger::no_file`]) once the arguments are parsed.
 pub fn install() -> Option<&'static AppLogger> {
-    static LOGGER: OnceLock<AppLogger> = OnceLock::new();
     let var = |name| std::env::var(name).ok();
-    let filter = Filter::parse(&filter_spec(var("LOCALPHOTO_LOG").as_deref(), var("RUST_LOG").as_deref()));
+    install_with(Filter::parse(&filter_spec(var("LOCALPHOTO_LOG").as_deref(), var("RUST_LOG").as_deref())))
+}
+
+/// [`install`] with the filter given.
+pub fn install_with(filter: Filter) -> Option<&'static AppLogger> {
+    static LOGGER: OnceLock<AppLogger> = OnceLock::new();
     let max = filter.max();
     let logger = LOGGER.get_or_init(|| AppLogger::new(filter, true));
     log::set_logger(logger).ok()?;
