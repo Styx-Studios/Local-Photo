@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::control_server::command;
+
 /// The name the UI asks for when it means PhotoCraft (`localphoto_ui_egui::state::PHOTOCRAFT`).
 const PHOTOCRAFT: &str = localphoto_ui_egui::state::PHOTOCRAFT;
 /// PhotoCraft's application id (Flatpak, desktop entry).
@@ -34,18 +36,18 @@ pub fn open_with(path: &str, app: &str) -> Result<(), String> {
         Launcher::Default if cfg!(target_os = "macos") => return run_open(&[path]),
         Launcher::Default if cfg!(target_os = "windows") => windows_default_command(path),
         Launcher::Default => {
-            let mut c = Command::new("xdg-open");
+            let mut c = command("xdg-open");
             c.arg(path);
             c
         }
         Launcher::MacApp(app) => return run_open(&["-a", &app, path]),
         Launcher::Program(p) => {
-            let mut c = Command::new(p);
+            let mut c = command(p);
             c.arg(path);
             c
         }
         Launcher::Flatpak => {
-            let mut c = Command::new("flatpak");
+            let mut c = command("flatpak");
             c.args(["run", "--file-forwarding", PHOTOCRAFT_ID, "@@", path, "@@"]);
             c
         }
@@ -56,7 +58,7 @@ pub fn open_with(path: &str, app: &str) -> Result<(), String> {
 /// macOS: run `open` and wait for it (it returns as soon as LaunchServices has handed the file
 /// over), so an application it can't find or start is reported instead of silently doing nothing.
 fn run_open(args: &[&str]) -> Result<(), String> {
-    let out = Command::new("open").args(args).output().map_err(|e| e.to_string())?;
+    let out = command("open").args(args).output().map_err(|e| e.to_string())?;
     open_result(out.status.success(), &String::from_utf8_lossy(&out.stderr))
 }
 
@@ -85,17 +87,17 @@ fn all_command(launcher: Launcher, paths: &[String]) -> Option<Command> {
     match launcher {
         Launcher::Default => None,
         Launcher::MacApp(app) => {
-            let mut c = Command::new("open");
+            let mut c = command("open");
             c.args(["-a", &app]).args(paths);
             Some(c)
         }
         Launcher::Program(p) => {
-            let mut c = Command::new(p);
+            let mut c = command(p);
             c.args(paths);
             Some(c)
         }
         Launcher::Flatpak => {
-            let mut c = Command::new("flatpak");
+            let mut c = command("flatpak");
             c.args(["run", "--file-forwarding", PHOTOCRAFT_ID, "@@"]).args(paths).arg("@@");
             Some(c)
         }
@@ -106,7 +108,7 @@ fn all_command(launcher: Launcher, paths: &[String]) -> Option<Command> {
 /// argument. Not `cmd /C start`: cmd.exe would read `&`, `^`, `%` or `|` in a file name as its own
 /// syntax (running what follows an `&` as a command).
 fn windows_default_command(path: &str) -> Command {
-    let mut c = Command::new("explorer.exe");
+    let mut c = command("explorer.exe");
     c.arg(path.replace('/', "\\"));
     c
 }
@@ -132,7 +134,7 @@ fn find_photocraft() -> Option<Launcher> {
         let usual = [Some(PathBuf::from("/Applications/PhotoCraft.app")), home].into_iter().flatten().find(|p| p.is_dir());
         let spotlight = || {
             let query = format!("kMDItemCFBundleIdentifier == '{PHOTOCRAFT_ID}' || kMDItemFSName == 'PhotoCraft.app'");
-            let out = Command::new("mdfind").arg(query).output().ok().filter(|o| o.status.success())?;
+            let out = command("mdfind").arg(query).output().ok().filter(|o| o.status.success())?;
             mdfind_app(&String::from_utf8_lossy(&out.stdout))
         };
         return usual.or_else(spotlight).map(|p| Launcher::MacApp(p.to_string_lossy().to_string()));
@@ -173,7 +175,7 @@ fn find_photocraft() -> Option<Launcher> {
     if let Some(p) = on_path(Path::new("photocraft")).or_else(from_entry).or_else(appimage) {
         return Some(Launcher::Program(p));
     }
-    let flatpak = Command::new("flatpak").args(["info", PHOTOCRAFT_ID]).output().is_ok_and(|o| o.status.success());
+    let flatpak = command("flatpak").args(["info", PHOTOCRAFT_ID]).output().is_ok_and(|o| o.status.success());
     flatpak.then_some(Launcher::Flatpak)
 }
 
@@ -193,7 +195,7 @@ fn windows_candidates(install_dir: Option<String>, app_path: Option<String>, env
 
 /// A string value from the Windows registry (`reg query`; `None` = the key's default value).
 fn reg_query(key: &str, name: Option<&str>) -> Option<String> {
-    let mut c = Command::new("reg");
+    let mut c = command("reg");
     c.args(["query", key]);
     match name {
         Some(n) => c.args(["/v", n]),

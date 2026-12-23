@@ -279,6 +279,13 @@ impl AppLogger {
         self.sink.lock().unwrap_or_else(PoisonError::into_inner).no_file();
     }
 
+    /// Keep an error in the log file alone: the caller says it on standard error in its own words.
+    pub fn error_in_file(&self, message: &str) {
+        let thread = std::thread::current();
+        let line = format_line(&timestamp(SystemTime::now()), log::Level::Error, thread.name().unwrap_or("?"), "localphoto", message);
+        self.sink.lock().unwrap_or_else(PoisonError::into_inner).write(&line);
+    }
+
     /// Add a panic report to the log file only (the default panic hook has printed it on standard
     /// error), whatever the filter. Skipped when the sink is busy: the panic may have happened on
     /// this very thread while it held the lock, and waiting would hang the app.

@@ -5,7 +5,8 @@
 //! resources and forwards everything to a [`Backend`]:
 //!
 //! - [`Remote`] talks to a running desktop app through its loopback JSON-lines control channel
-//!   (`localphoto --control 7980`): one `{"id","method","params"}` line in, one
+//!   (`localphoto --control 7980`), on a connection the suite's bridge (`craft_mcp::remote`)
+//!   authenticated with the app's token: one `{"id","method","params"}` line in, one
 //!   `{"id","ok","result"|"error"}` line out (see `docs/control-protocol.md`).
 //! - [`Headless`] hosts an in-process [`localphoto_engine::Session`] and answers the same
 //!   control-channel method names itself (rendering with the engine's pipeline and encoding with

@@ -1,8 +1,8 @@
 //! `localphoto-cli`: headless Local Photo.
 //!
 //! ```text
-//! localphoto-cli run [--demo | --library DIR | --connect [ADDR]] [--import PATH]… CMD [key=value…]…
-//! localphoto-cli mcp [--connect [ADDR]] [--demo] [--compact] [FILES/FOLDERS…]
+//! localphoto-cli run [--demo | --library DIR | --connect [ADDR] [--control-token TOKEN | --control-token-file FILE]] [--import PATH]… CMD [key=value…]…
+//! localphoto-cli mcp [--connect [ADDR] [--control-token TOKEN | --control-token-file FILE]] [--demo] [--compact] [FILES/FOLDERS…]
 //! localphoto-cli render <in> -o <out> [--set control=value]… [--settings FILE.json|FILE.lcpreset] [--preset ID] [--size N] [--quality Q]
 //! localphoto-cli snapshot [--library DIR | --demo] [--script FILE.jsonl] [-o OUT.png] [--size WxH] [--scale S] [FILES…]
 //! localphoto-cli merge hdr|panorama|hdr-panorama|hdr-batch [OPTIONS] FILES…
@@ -12,17 +12,21 @@
 //! localphoto-cli controls [--json]
 //! localphoto-cli calibrate [--max N] [--out DIR] FOLDERS/FILES…
 //! ```
-#![forbid(unsafe_code)]
+// Denied, not forbidden: `main` allows it for the one `remove_var` at its top, and nothing else may.
+#![deny(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod alloc_release;
+mod app_target;
 #[cfg(feature = "denoise")]
 mod listen;
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+use app_target::AppToken;
 use localphoto_engine::Session;
 use localphoto_mcp::{Backend, DEFAULT_ADDR, Headless, Remote, Server, expand_paths};
 use serde_json::{Value, json};
@@ -45,6 +49,7 @@ USAGE:
         --import PATH     headless, import a file or folder first (repeatable)
         --connect [ADDR]  drive the running app (`localphoto --control 7980`; default 127.0.0.1:7980;
                           loopback only, a bare port means 127.0.0.1)
+        --control-token TOKEN, --control-token-file FILE   with --connect: the app's token (see mcp)
         --script FILE|-   also run a JSON array of steps, or JSON lines {\"command\": id, \"params\": {…}}
                           (or {\"method\": …})
         --keep-going      continue after a failed command
@@ -52,7 +57,14 @@ USAGE:
       MCP server (JSON-RPC 2.0 over stdio). Headless by default: an in-process session with the
       given files imported. Options:
         --connect [ADDR]  drive a running app instead (`localphoto --control 7980`; default 127.0.0.1:7980;
-                          loopback only, a bare port means 127.0.0.1)
+                          loopback only, a bare port means 127.0.0.1). The app runs nothing for a client
+                          that doesn't send its token first: TOKEN, else the one in FILE, else
+                          LOCALPHOTO_CONTROL_TOKEN (which, unlike an argument, does not show in the
+                          process list), else the one the app wrote for the port to control-PORT.token in
+                          %USERPROFILE%\\.localphoto (Windows), $XDG_RUNTIME_DIR/localphoto or
+                          ~/.cache/localphoto: for an app you started as the same user, nothing needs
+                          to be given
+        --control-token TOKEN, --control-token-file FILE   with --connect: the app's token
         --demo            headless: start with the procedurally generated demo library
         --library DIR     headless: open (or create) a persistent Local Photo library; edits are saved
         --compact         list only the helper tools (every command stays reachable via run_command)
@@ -147,7 +159,29 @@ fn library_error(dir: &str, e: localphoto_engine::EngineError) -> String {
     }
 }
 
+/// The error for an option nobody takes: its name, up to the first `=`. What follows may be a secret,
+/// such as a `--control-token=…` given to a subcommand that doesn't take it.
+fn unknown_option(arg: &str) -> String {
+    format!("unknown option `{}`", arg.split_once('=').map_or(arg, |(name, _)| name))
+}
+
 fn main() -> ExitCode {
+    // The control token's variable leaves the environment first thing, in every mode, so no process
+    // this one starts inherits it; `--connect` gets the value.
+    let token_variable = match app_target::channel_name() {
+        Ok(name) => {
+            let value = std::env::var_os(name.env_var());
+            // SAFETY: this is the first statement of `main`: no thread of this program exists yet and
+            // no static of it starts one, so nothing else reads or writes the environment.
+            #[allow(unsafe_code, reason = "removing the token's variable before any thread exists")]
+            unsafe {
+                std::env::remove_var(name.env_var());
+            }
+            value
+        }
+        // A constant name, never refused; `--connect` would then stop, saying why.
+        Err(_) => None,
+    };
     // `--features dhat-heap`: count allocations; the profile is written when `_heap` drops
     // (LOCALPHOTO_DHAT_FILE, default dhat-heap.json).
     #[cfg(feature = "dhat-heap")]
@@ -165,8 +199,8 @@ fn main() -> ExitCode {
     localphoto_engine::logging::install("localphoto-cli");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
-        Some("run") => run(&args[1..]),
-        Some("mcp") => mcp(&args[1..]),
+        Some("run") => run(&args[1..], token_variable),
+        Some("mcp") => mcp(&args[1..], token_variable),
         Some("render") => render(&args[1..]),
         Some("snapshot") => snapshot(&args[1..]),
         Some("commands") => commands(&args[1..]),
@@ -183,6 +217,7 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             Ok(())
         }
+        Some(other) if other.starts_with("--") => Err(format!("{}\n\n{USAGE}", unknown_option(other))),
         Some(other) => Err(format!("unknown subcommand `{other}`\n\n{USAGE}")),
     };
     match r {
@@ -226,7 +261,7 @@ fn calibrate(args: &[String]) -> Result<(), String> {
         match args[i].as_str() {
             "--max" => max = take_value(args, &mut i, "--max")?.parse().map_err(|_| "--max needs a number".to_string())?,
             "--out" => out = Some(take_value(args, &mut i, "--out")?.into()),
-            a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
+            a if a.starts_with("--") => return Err(unknown_option(a)),
             f => inputs.push(f.to_string()),
         }
         i += 1;
@@ -303,7 +338,9 @@ fn calibrate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn mcp(args: &[String]) -> Result<(), String> {
+fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), String> {
+    let (token, args) = AppToken::take(args, token_variable)?;
+    let args = args.as_slice();
     let mut connect: Option<String> = None;
     let mut demo = false;
     let mut library: Option<String> = None;
@@ -331,7 +368,7 @@ fn mcp(args: &[String]) -> Result<(), String> {
             "--demo" => demo = true,
             "--compact" => compact = true,
             "--library" => library = Some(take_value(args, &mut i, "--library")?.to_string()),
-            a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
+            a if a.starts_with("--") => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
         i += 1;
@@ -344,18 +381,15 @@ fn mcp(args: &[String]) -> Result<(), String> {
             // The suite's `--connect`: a bare port means loopback (`127.0.0.1`), and a host that
             // isn't loopback is refused before any connection.
             let addr = craft_mcp::remote::normalize_addr(&addr).map_err(|e| format!("mcp: {e}"))?;
-            match Remote::connect(&addr) {
-                Ok(r) => {
-                    eprintln!("localphoto-cli mcp: connected to Local Photo at {addr}");
-                    Box::new(r)
-                }
-                Err(e) => {
-                    eprintln!("localphoto-cli mcp: Local Photo is not reachable at {addr} yet ({e}); will retry on each call");
-                    Box::new(Remote::lazy(&addr))
-                }
+            let reached = token.connect_or_wait(&addr).map_err(|e| format!("mcp: {e}"))?;
+            match reached.waiting {
+                None => eprintln!("localphoto-cli mcp: connected to Local Photo at {addr}"),
+                Some(why) => eprintln!("localphoto-cli mcp: Local Photo is not reachable at {addr} yet ({why}); will retry on each call"),
             }
+            Box::new(Remote::new(reached.app))
         }
         None => {
+            token.refuse_headless()?;
             let mut h = match &library {
                 Some(dir) => {
                     let mut h = Headless::default();
@@ -422,7 +456,7 @@ fn merge(args: &[String]) -> Result<(), String> {
                 p.insert("previewPath".into(), json!(take_value(args, &mut i, "--preview")?));
                 p.insert("showOverlay".into(), json!(true));
             }
-            a if a.starts_with("--") => return Err(format!("unknown option `{a}`")),
+            a if a.starts_with("--") => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
         i += 1;
@@ -454,7 +488,7 @@ fn synth_merge(args: &[String]) -> Result<(), String> {
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--output" => dir = Some(take_value(args, &mut i, "-o")?.to_string()),
-            a => return Err(format!("unknown option `{a}`")),
+            a => return Err(unknown_option(a)),
         }
         i += 1;
     }
@@ -535,7 +569,9 @@ fn run_step(b: &mut dyn Backend, s: &Step) -> Result<Value, String> {
     if direct { b.call(&s.id, s.params.clone()) } else { b.call("engine.execute", json!({"command": s.id, "params": s.params})) }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> {
+    let (token, args) = AppToken::take(args, token_variable)?;
+    let args = args.as_slice();
     let mut connect: Option<String> = None;
     let mut demo = false;
     let mut library: Option<String> = None;
@@ -562,7 +598,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--import" => imports.push(take_value(args, &mut i, "--import")?.to_string()),
             "--script" => script = Some(take_value(args, &mut i, "--script")?.to_string()),
             "--keep-going" => keep_going = true,
-            a => return Err(format!("unknown option `{a}`")),
+            a => return Err(unknown_option(a)),
         }
         i += 1;
     }
@@ -599,43 +635,41 @@ fn run(args: &[String]) -> Result<(), String> {
     if steps.is_empty() {
         return Err("run: no command given (see `localphoto-cli commands`)".into());
     }
-    let mut backend: Box<dyn Backend> =
-        match connect {
-            Some(addr) => {
-                if demo || library.is_some() || !imports.is_empty() {
-                    return Err("--demo, --library and --import apply to headless mode only".into());
-                }
-                // The suite's `--connect`: a bare port means loopback, and a host that isn't loopback
-                // is refused before any connection.
-                let addr = craft_mcp::remote::normalize_addr(&addr)?;
-                Box::new(Remote::connect(&addr).map_err(|e| {
-                    format!("Local Photo is not reachable at {addr} ({e}); start it with `localphoto --control {}`", connect_port(&addr))
-                })?)
+    let mut backend: Box<dyn Backend> = match connect {
+        Some(addr) => {
+            if demo || library.is_some() || !imports.is_empty() {
+                return Err("--demo, --library and --import apply to headless mode only".into());
             }
-            None => {
-                let mut h = match &library {
-                    Some(dir) => {
-                        let mut h = Headless::default();
-                        h.session.open_library(dir, demo).map_err(|e| library_error(dir, e))?;
-                        library_warnings(&mut h.session, "localphoto-cli");
-                        h
-                    }
-                    None if demo => Headless::demo(),
-                    None => Headless::default(),
-                };
-                if !imports.is_empty() {
-                    let paths = expand_paths(&imports);
-                    let r = h.session.execute("library.import", &json!({"paths": paths})).map_err(|e| e.to_string())?;
-                    // what follows acts on the imported photos (already-known files are reported as duplicates)
-                    let mut ids: Vec<Value> = r["imported"].as_array().cloned().unwrap_or_default();
-                    ids.extend(r["duplicates"].as_array().into_iter().flatten().filter_map(|d| d.get("existing").filter(|v| v.is_u64()).cloned()));
-                    if let Some(first) = ids.first().cloned() {
-                        h.session.execute("library.select", &json!({"ids": ids, "active": first})).map_err(|e| e.to_string())?;
-                    }
+            // The suite's `--connect`: a bare port means loopback, and a host that isn't loopback
+            // is refused before any connection.
+            let addr = craft_mcp::remote::normalize_addr(&addr)?;
+            Box::new(Remote::new(token.connect(&addr)?))
+        }
+        None => {
+            token.refuse_headless()?;
+            let mut h = match &library {
+                Some(dir) => {
+                    let mut h = Headless::default();
+                    h.session.open_library(dir, demo).map_err(|e| library_error(dir, e))?;
+                    library_warnings(&mut h.session, "localphoto-cli");
+                    h
                 }
-                Box::new(h)
+                None if demo => Headless::demo(),
+                None => Headless::default(),
+            };
+            if !imports.is_empty() {
+                let paths = expand_paths(&imports);
+                let r = h.session.execute("library.import", &json!({"paths": paths})).map_err(|e| e.to_string())?;
+                // what follows acts on the imported photos (already-known files are reported as duplicates)
+                let mut ids: Vec<Value> = r["imported"].as_array().cloned().unwrap_or_default();
+                ids.extend(r["duplicates"].as_array().into_iter().flatten().filter_map(|d| d.get("existing").filter(|v| v.is_u64()).cloned()));
+                if let Some(first) = ids.first().cloned() {
+                    h.session.execute("library.select", &json!({"ids": ids, "active": first})).map_err(|e| e.to_string())?;
+                }
             }
-        };
+            Box::new(h)
+        }
+    };
     let mut out = std::io::stdout().lock();
     let mut failed = 0;
     for s in &steps {
@@ -659,12 +693,6 @@ fn run(args: &[String]) -> Result<(), String> {
 fn take_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
     *i += 1;
     args.get(*i).map(String::as_str).ok_or_else(|| format!("{flag} needs a value"))
-}
-
-/// The port an `--connect` address names, for the recovery hint. The whole address when it has
-/// no port, so a hint is never built from a guess.
-fn connect_port(addr: &str) -> &str {
-    addr.rsplit_once(':').map_or(addr, |(_, port)| port)
 }
 
 /// What `render --settings FILE` applies: a partial develop-settings object, or the one preset of
@@ -725,7 +753,7 @@ fn render(args: &[String]) -> Result<(), String> {
                 let (k, v) = kv.split_once('=').ok_or_else(|| format!("--opt expects key=value, got `{kv}`"))?;
                 opts.insert(k.trim().to_string(), serde_json::from_str(v).unwrap_or_else(|_| json!(v)));
             }
-            a if a.starts_with('-') => return Err(format!("unknown option `{a}`")),
+            a if a.starts_with('-') => return Err(unknown_option(a)),
             f if input.is_none() => input = Some(f.to_string()),
             f => return Err(format!("unexpected argument `{f}`")),
         }
@@ -816,7 +844,7 @@ fn snapshot(args: &[String]) -> Result<(), String> {
                 size = [w.trim().parse().map_err(|_| "--size: bad width")?, h.trim().parse().map_err(|_| "--size: bad height")?];
             }
             "--scale" => scale = take_value(args, &mut i, "--scale")?.parse().map_err(|_| "--scale expects a number")?,
-            a if a.starts_with('-') => return Err(format!("unknown option `{a}`")),
+            a if a.starts_with('-') => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
         i += 1;
@@ -972,7 +1000,7 @@ fn commands(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--json" => json = true,
             "--search" => search = Some(it.next().ok_or("--search needs text")?.to_lowercase()),
-            other => return Err(format!("unknown option `{other}`")),
+            other => return Err(unknown_option(other)),
         }
     }
     let mut h = Headless::demo();
@@ -1055,7 +1083,7 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
             "--max-connections" => {
                 max_connections = take_value(args, &mut i, "--max-connections")?.parse().map_err(|_| "--max-connections expects a number")?
             }
-            other => return Err(format!("denoise-serve: unknown option `{other}`")),
+            other => return Err(format!("denoise-serve: {}", unknown_option(other))),
         }
         i += 1;
     }

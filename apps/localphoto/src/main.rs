@@ -1,6 +1,6 @@
 //! Local Photo desktop app.
 //!
-//! Usage: `localphoto [--library DIR | --memory] [--no-demo] [--control <port>] [files or folders…]`
+//! Usage: `localphoto [--library DIR | --memory] [--no-demo] [--control <port> [--control-token <token>]] [files or folders…]`
 //!
 //! The library (catalog, presets, thumbnail cache) lives in `--library DIR`, else
 //! `$LOCALPHOTO_LIBRARY`, else — with Settings ▸ General ▸ At launch set to *Ask me*, or Alt/Option
@@ -14,19 +14,24 @@
 //! (`localphoto_ui_egui::panels::library_problem`).
 //!
 //! `--control <port>` (or `LOCALPHOTO_CONTROL_PORT`) starts a localhost JSON-lines control server:
-//! `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`.
+//! `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`, for connections
+//! whose first line proves the run's token (`control_server`): `--control-token`, else
+//! `LOCALPHOTO_CONTROL_TOKEN`, else a random one written to the user's folder. The app doesn't start
+//! without the channel it was asked for (`control_args`).
 //! See `localphoto_ui_egui::control` for the methods.
 //!
 //! On Windows, release builds are GUI-subsystem programs: launching the app opens no console
 //! window (issue #7). Their `--help` / `--version` output and diagnostics then have no console to
 //! go to; use `localphoto-cli` (a console program) from a terminal, or a debug build.
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
+// Denied, not forbidden: `main` allows it for the one `remove_var` at its top, and nothing else may.
+#![deny(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod alloc_release;
 #[cfg(target_os = "linux")]
 mod colord;
+mod control_args;
 mod control_server;
 mod dialog_filter;
 mod editors;
@@ -56,12 +61,13 @@ fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(png).unwrap_or_default()
 }
 
-struct App(LocalPhotoApp, PrefsWriter, #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>);
+/// The control channel is closed by [`eframe::App::on_exit`]: on macOS the process ends there.
+struct App(LocalPhotoApp, PrefsWriter, control_server::Handle, #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>);
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
-        if let Some(m) = self.2.as_mut()
+        if let Some(m) = self.3.as_mut()
             && m.update(&mut self.0, ctx)
             && localphoto_ui_egui::panels::notices::may_close(&mut self.0)
         {
@@ -84,6 +90,9 @@ impl eframe::App for App {
         self.0.ui(ui);
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // no new client from here on, and no token file left behind: on macOS both ways out of here
+        // (closing the window, Quit in the menu bar) end the process without going back to `main`
+        self.2.close();
         // (a size the window was just given is remembered too)
         self.0.ui.window = self.1.window_at_exit(self.0.ui.window);
         if let Err(e) = self.1.save(&self.0) {
@@ -457,7 +466,7 @@ impl PrefsWriter {
 /// (issue #234). The URL protocol handler hands the URL to the browser as is; no shell runs, so
 /// `?`, `&` and `#` need no escaping.
 fn windows_open_url_command(url: &str) -> std::process::Command {
-    let mut c = std::process::Command::new("rundll32");
+    let mut c = control_server::command("rundll32");
     c.args(["url.dll,FileProtocolHandler", url]);
     c
 }
@@ -481,7 +490,7 @@ fn explorer_select_arg(path: &str) -> String {
 /// (`"/select,C:\My Photos\a.jpg"`) whenever the path has a space, which Explorer doesn't
 /// recognise, so on Windows the switch goes on the command line exactly as built.
 fn explorer_select_command(path: &str) -> std::process::Command {
-    let mut c = std::process::Command::new("explorer");
+    let mut c = control_server::command("explorer");
     let arg = explorer_select_arg(path);
     #[cfg(windows)]
     {
@@ -563,7 +572,7 @@ fn services(cc: &eframe::CreationContext<'_>, log_file: Option<&std::path::Path>
         })),
         #[cfg(target_os = "linux")]
         open_model_folder: Some(std::sync::Arc::new(|path: &str| {
-            std::process::Command::new("xdg-open")
+            control_server::command("xdg-open")
                 .arg(path)
                 .status()
                 .map_err(|e| e.to_string())
@@ -577,22 +586,22 @@ fn services(cc: &eframe::CreationContext<'_>, log_file: Option<&std::path::Path>
                 return Err("only https links are opened".into());
             }
             let status = if cfg!(target_os = "macos") {
-                std::process::Command::new("open").arg(url).status()
+                control_server::command("open").arg(url).status()
             } else if cfg!(target_os = "windows") {
                 windows_open_url_command(url).status()
             } else {
-                std::process::Command::new("xdg-open").arg(url).status()
+                control_server::command("xdg-open").arg(url).status()
             };
             status.map(|_| ()).map_err(|e| e.to_string())
         })),
         reveal: Some(Box::new(|path: &str| {
             let status = if cfg!(target_os = "macos") {
-                std::process::Command::new("open").args(["-R", path]).status()
+                control_server::command("open").args(["-R", path]).status()
             } else if cfg!(target_os = "windows") {
                 explorer_select_command(path).status()
             } else {
                 let dir = std::path::Path::new(path).parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_else(|| ".".into());
-                std::process::Command::new("xdg-open").arg(dir).status()
+                control_server::command("xdg-open").arg(dir).status()
             };
             status
                 .map_err(|e| e.to_string())
@@ -815,8 +824,15 @@ OPTIONS:
   --no-demo        don't seed a new library with the procedural demo photos
   --memory         throwaway in-memory session (alias --demo); nothing is saved
   --control PORT   serve the JSON-lines control channel on 127.0.0.1:PORT (env LOCALPHOTO_CONTROL_PORT;
-                   see docs/control-protocol.md)
+                   see docs/control-protocol.md). If another program has the port, whichever way it was
+                   given, the app doesn't open
+  --control-token TOKEN   the token its clients must send first, 16 bytes or more (env LOCALPHOTO_CONTROL_TOKEN,
+                   which the process list doesn't show). Without either, a random one is written to
+                   control-PORT.token in %USERPROFILE%\\.localphoto (Windows), $XDG_RUNTIME_DIR/localphoto or
+                   ~/.cache/localphoto, and removed when the app closes
   --version, --help
+
+An option that isn't listed here stops the app. A file whose name starts with -- is given as ./--name.
 
 ENVIRONMENT:
   LOCALPHOTO_CONFIG_DIR=DIR   use this settings folder instead of the platform default (empty = no settings folder).
@@ -865,15 +881,38 @@ fn log_dir() -> Option<std::path::PathBuf> {
     config_dir().map(|d| d.join("logs"))
 }
 
-/// The control port `value` names; a value that isn't a port is logged and ignored (`what` is
-/// the option or variable it came from). Logged before the log file opens, so it is kept for it.
-fn control_port_from(what: &str, value: Option<String>) -> Option<u16> {
-    let value = value?;
-    let port = value.trim().parse().ok();
-    if port.is_none() {
-        log::warn!("{what} {value:?} is not a port number; no control server");
+/// Opens the log file next to the settings and returns its path. None for a `--memory` session, which
+/// writes nothing (issue #164), and with `LOCALPHOTO_NO_PREFS`.
+fn open_log(logger: Option<&logging::AppLogger>, in_memory: bool) -> Option<std::path::PathBuf> {
+    let logger = logger?;
+    let Some(dir) = log_dir().filter(|_| !in_memory) else {
+        logger.no_file();
+        return None;
+    };
+    match logger.attach_dir(&dir) {
+        Ok(path) => {
+            log::info!("Local Photo {}, log file {}", env!("CARGO_PKG_VERSION"), path.display());
+            Some(path)
+        }
+        // The file sink has given up by now, so this goes to standard error only.
+        Err(e) => {
+            log::warn!("no log file: {e}");
+            None
+        }
     }
-    port
+}
+
+/// The app doesn't start: `why` once on standard error and once in the log file, all there is of it
+/// for a Windows build started without a terminal. Only before the control channel is open: nothing
+/// is dropped on the way out.
+fn refuse_start(logger: Option<&logging::AppLogger>, why: &str) -> ! {
+    use std::io::Write as _;
+    if let Some(logger) = logger {
+        logger.error_in_file(why);
+    }
+    // Not `eprintln!`, which panics when standard error is a closed pipe.
+    let _ = writeln!(std::io::stderr(), "localphoto: {why}");
+    std::process::exit(2);
 }
 
 /// An isolated profile keeps the emergency crash log with its other app data. With no
@@ -883,6 +922,22 @@ fn panic_log_path_with(env: impl Fn(&str) -> Option<std::ffi::OsString>, temp: s
 }
 
 fn main() -> eframe::Result {
+    // The control token's variable leaves the environment first thing, in every mode, so no process
+    // the app starts (the file manager, the browser, an editor, the update helper) inherits it.
+    let token_variable = match control_server::channel_name() {
+        Ok(name) => {
+            let value = std::env::var_os(name.env_var());
+            // SAFETY: this is the first statement of `main`: no thread of this program exists yet and
+            // no static of it starts one, so nothing else reads or writes the environment.
+            #[allow(unsafe_code, reason = "removing the token's variable before any thread exists")]
+            unsafe {
+                std::env::remove_var(name.env_var());
+            }
+            value
+        }
+        // A constant name, never refused; the channel would then not open, saying why.
+        Err(_) => None,
+    };
     // Windows: the update helper is a copy of this program started with `--finish-update`.
     #[cfg(windows)]
     if let Some(result) = craft_update::self_update::finish(&craft_update::suite::LOCALPHOTO, &std::env::args_os().skip(1).collect::<Vec<_>>()) {
@@ -895,16 +950,21 @@ fn main() -> eframe::Result {
         logging::record_panics(logger);
     }
     alloc_release::install();
-    let mut control_port = control_port_from("LOCALPHOTO_CONTROL_PORT", std::env::var("LOCALPHOTO_CONTROL_PORT").ok().filter(|v| !v.is_empty()));
+    let (control_token, args) = control_args::split_token(std::env::args().skip(1).collect());
+    let mut control = control_args::ControlArg::default();
+    let mut unknown: Option<String> = None;
     let mut files = Vec::new();
     let mut seed_demo = true;
     let mut in_memory = false;
     let mut library_dir: Option<std::path::PathBuf> = None;
-    let mut args = std::env::args().skip(1);
+    let mut args = args.into_iter();
     while let Some(a) = args.next() {
+        if control.consume(&a, &mut args) {
+            continue;
+        }
         match a.as_str() {
-            "--control" => control_port = control_port_from("--control", Some(args.next().unwrap_or_default())),
             "--library" => library_dir = args.next().map(std::path::PathBuf::from),
+            o if o.starts_with("--library=") => library_dir = o.strip_prefix("--library=").map(std::path::PathBuf::from),
             "--no-demo" => seed_demo = false,
             "--memory" | "--demo" => in_memory = true,
             "--version" => {
@@ -915,30 +975,30 @@ fn main() -> eframe::Result {
                 print!("{HELP}");
                 return Ok(());
             }
-            o if o.starts_with("--") => {
-                eprintln!("localphoto: unknown option `{o}`\n\n{HELP}");
-                std::process::exit(2);
-            }
+            o if o.starts_with("--") => unknown = unknown.or_else(|| control_args::unknown_option(o)),
             _ => files.push(a),
         }
     }
-    // The log file: opened after the arguments, so `--version`, `--help` and a usage error leave
-    // no file behind. Records logged until now are written to it first.
-    let mut log_file = None;
-    if let Some(logger) = logger {
-        // a --memory session writes nothing (issue #164), a log file included
-        match log_dir().filter(|_| !in_memory) {
-            Some(dir) => match logger.attach_dir(&dir) {
-                Ok(path) => {
-                    log::info!("Local Photo {}, log file {}", env!("CARGO_PKG_VERSION"), path.display());
-                    log_file = Some(path);
-                }
-                // The file sink has given up by now, so this goes to standard error only.
-                Err(e) => log::warn!("no log file: {e}"),
-            },
-            None => logger.no_file(),
-        }
-    }
+    // The log file: opened after the arguments, so `--version` and `--help` leave no file behind.
+    // Records logged until now are written to it first.
+    let log_file = open_log(logger, in_memory);
+    // Before the library, the settings and the window: an option nobody knows, a port that can't be
+    // had and a token that can't be used stop the app here, with a message.
+    let channel = match unknown {
+        Some(why) => Err(why),
+        None => control_args::control_channel(control.port(), std::env::var_os("LOCALPHOTO_CONTROL_PORT"), control_token),
+    };
+    let control = control_server::Control::new(token_variable);
+    let requests = channel.and_then(|channel| {
+        let Some((port, token)) = channel else { return Ok(None) };
+        // An app started again by a graphics failure may find the port still held by the one it replaces.
+        let patience = if window_gpu::relaunched() { std::time::Duration::from_secs(3) } else { std::time::Duration::ZERO };
+        control.open(port, token, patience).map(Some)
+    });
+    // From here on `main` returns only at its end, which closes the channel, and nothing of it uses
+    // `eprintln!`, whose panic on a closed standard error could leave the token file behind.
+    let requests = requests.unwrap_or_else(|why| refuse_start(logger, &why));
+    let control_handle = control.handle();
     // what the arguments name, resolved now: an empty or relative argument never becomes a drive
     // root, and a whole drive or home folder is not walked (issue #374)
     let (files, launch_notices) = launch_imports(&files);
@@ -1051,9 +1111,8 @@ fn main() -> eframe::Result {
                 }
                 // Linux: the desktop's light/dark choice, which winit does not report.
                 craft_desktop_theme::follow(&cc.egui_ctx);
-                if let Some(port) = control_port {
-                    let rx = control_server::start(port, cc.egui_ctx.clone());
-                    app = app.with_control(rx);
+                if let Some(requests) = requests {
+                    app = app.with_control(requests.attach(&cc.egui_ctx));
                 }
                 if let Some(mut p) = problem {
                     // imported once the user has chosen where (into the library, or the temporary session)
@@ -1076,12 +1135,17 @@ fn main() -> eframe::Result {
                 Ok(Box::new(App(
                     app,
                     writer,
+                    control_handle,
                     #[cfg(target_os = "macos")]
                     menu,
                 )))
             }),
         )
     }));
+    // The control channel closes and its token file goes: before a message box waits for the user, and
+    // before a failed start starts the app again on the same port.
+    let control_handle = control.handle();
+    drop(control);
     if came_up.load(std::sync::atomic::Ordering::Relaxed) {
         // the window was up: a panic that escaped it now is Local Photo stopping, typically the
         // window's renderer after the graphics driver reset the GPU (issue #1337: egui-wgpu panics
@@ -1112,7 +1176,7 @@ fn main() -> eframe::Result {
     let started = started.unwrap_or_else(|_| Err(eframe::Error::AppCreation("the window's renderer panicked while starting".into())));
     if let Err(e) = &started {
         // the renderer never came up: start again, which tries the next one in the chain
-        if window_gpu::relaunch_after_failure(&win_files) {
+        if window_gpu::relaunch_after_failure(&win_files, &control_handle) {
             log::error!("Local Photo could not open its window with {}: {e}; trying the next renderer", window_renderer.name());
             return Ok(());
         }

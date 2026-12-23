@@ -17,6 +17,8 @@ use eframe::wgpu;
 use localphoto_engine::gpu::backend::{self, Backends, WindowRenderer};
 use std::path::PathBuf;
 
+use crate::control_server::Handle;
+
 /// Environment variable counting automatic relaunches after a failed start (bounds the chain).
 const RETRY_VAR: &str = "LOCALPHOTO_WINDOW_RETRY";
 /// Never more relaunches than renderers to try.
@@ -221,25 +223,33 @@ pub fn check_pipeline(device: &wgpu::Device, build: impl FnOnce(&wgpu::Device)) 
     }
 }
 
+/// How many failed starts this one follows ([`relaunch_after_failure`]).
+fn tries() -> u32 {
+    std::env::var(RETRY_VAR).ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// This app was started by one whose window failed, which may still be ending.
+pub fn relaunched() -> bool {
+    tries() > 0
+}
+
 /// The start failed (error or panic) before the window's renderer came up: start the app again,
 /// which then tries the next renderer. `false`: not relaunched (it came up, nothing written to
-/// disk, or the retries are used up).
-pub fn relaunch_after_failure(files: &Files) -> bool {
+/// disk, or the retries are used up). The new app takes over the `control` channel, on the same port.
+pub fn relaunch_after_failure(files: &Files, control: &Handle) -> bool {
     if !files.armed() {
         return false;
     }
-    let tries = std::env::var(RETRY_VAR).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let tries = tries();
     if tries >= MAX_RETRIES {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else { return false };
     log::warn!("window: the renderer failed to start; starting again with the next one");
-    std::process::Command::new(exe)
-        .args(std::env::args_os().skip(1))
-        .env(RETRY_VAR, (tries + 1).to_string())
-        .spawn()
-        .map_err(|e| log::error!("window: could not start again: {e}"))
-        .is_ok()
+    let mut next = std::process::Command::new(exe);
+    next.args(std::env::args_os().skip(1)).env(RETRY_VAR, (tries + 1).to_string());
+    control.hand_over(&mut next);
+    next.spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
 }
 
 #[cfg(test)]
@@ -272,7 +282,7 @@ mod tests {
         // nothing written without a settings folder
         let none = Files::new(None);
         none.arm(dx);
-        assert!(!none.armed() && !relaunch_after_failure(&none));
+        assert!(!none.armed() && !relaunch_after_failure(&none, &Handle::default()));
         let _ = std::fs::remove_dir_all(&d);
     }
 

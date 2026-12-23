@@ -2,6 +2,7 @@
 //! behind the suite's gate. Every token lives in a `TestTokenDir`, removed when the test ends, never
 //! in the user's profile; no test reads `LOCALPHOTO_CONTROL_TOKEN` or the default port.
 
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use craft_mcp::control_auth::testing::TestTokenDir;
@@ -310,6 +311,18 @@ fn started_programs_never_get_the_token_variable() {
     for (file, src) in [("main.rs", include_str!("../main.rs")), ("editors.rs", include_str!("../editors.rs"))] {
         let code = src.split("\nmod tests {").next().unwrap();
         assert!(!code.contains("Command::new("), "{file} starts a program without `control_server::command`");
+    }
+}
+
+/// Also the programs other crates start (the update helper, the engine's): the variable is gone from
+/// the environment before `main` does anything else.
+#[test]
+fn main_takes_the_token_variable_away_first() {
+    let src = include_str!("../main.rs");
+    let main = src.split("\nfn main() ").nth(1).unwrap();
+    let removed = main.find("std::env::remove_var(name.env_var())").expect("`main` leaves the variable in the environment");
+    for later in ["self_update::finish(", "logging::install()", "record_panics(", "alloc_release::install()", "std::env::args()"] {
+        assert!(removed < main.find(later).unwrap(), "`{later}` runs before the variable is gone");
     }
 }
 

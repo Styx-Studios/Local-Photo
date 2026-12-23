@@ -122,6 +122,18 @@ fn the_token_comes_from_the_variable() {
     assert_reached(&app, bridge(&tmp, Some(CHOSEN), &["--connect", &app.port]));
 }
 
+/// No process this one starts, in any crate, inherits the variable: it is gone before `main` does
+/// anything else.
+#[test]
+fn main_takes_the_token_variable_away_first() {
+    let src = include_str!("../../src/main.rs");
+    let main = src.split("\nfn main() ").nth(1).unwrap();
+    let removed = main.find("std::env::remove_var(name.env_var())").expect("`main` leaves the variable in the environment");
+    for later in ["alloc_release::install()", "std::env::args()"] {
+        assert!(removed < main.find(later).unwrap(), "`{later}` runs before the variable is gone");
+    }
+}
+
 #[test]
 fn run_reaches_the_app_with_the_same_token() {
     let tmp = TestTokenDir::new("run").unwrap();
