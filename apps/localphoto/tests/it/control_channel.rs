@@ -1,6 +1,7 @@
 //! What stops `localphoto` before a window exists: an unknown option, a port or a token that can't be
 //! used, a port another program has. The window itself is never opened here; a regression that got
-//! that far is killed.
+//! that far is killed. Every run also names a port the test holds, wherever the case allows a port:
+//! an app that let the error pass would stop there, not open its window.
 //!
 //! The binary runs with its user folders, its settings and its library inside a `TestTokenDir`, and
 //! without the user's `LOCALPHOTO_*` variables.
@@ -67,9 +68,9 @@ fn stops(tmp: &TestTokenDir, env: &[(&str, &str)], args: &[&str]) -> String {
     fails(app(tmp, args).envs(env.iter().copied()))
 }
 
-/// [`app`] with preferences, and so with a log file, in `tmp`; what the log says at the end.
-fn stops_with_log(tmp: &TestTokenDir, args: &[&str]) -> (String, String) {
-    let stderr = fails(app(tmp, args).env_remove("LOCALPHOTO_NO_PREFS"));
+/// [`stops`] with preferences, and so with a log file, in `tmp`; what the log says at the end.
+fn stops_with_log(tmp: &TestTokenDir, env: &[(&str, &str)], args: &[&str]) -> (String, String) {
+    let stderr = fails(app(tmp, args).env_remove("LOCALPHOTO_NO_PREFS").envs(env.iter().copied()));
     (stderr, std::fs::read_to_string(tmp.path().join("config/logs/localphoto.log")).unwrap_or_default())
 }
 
@@ -79,6 +80,36 @@ fn held_port() -> (TcpListener, String) {
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = held.local_addr().unwrap().port().to_string();
     (held, port)
+}
+
+/// `text` followed by what is not valid Unicode: an argument `std::env::args` would panic on, printing it.
+fn not_text(text: &str) -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&text.encode_utf16().chain([0xd800]).collect::<Vec<_>>())
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec([text.as_bytes(), &[0xff]].concat())
+    }
+}
+
+/// It may be a token: the app says which argument it is, and stops before anything opens.
+#[test]
+fn an_argument_that_is_not_text_stops_the_app_without_being_repeated() {
+    let (_held, port) = held_port();
+    for before in [&["--control-token"][..], &[]] {
+        let tmp = TestTokenDir::new("not-text").unwrap();
+        let mut cmd = app(&tmp, &["--control", &port]);
+        let stderr = fails(cmd.args(before).arg(not_text(CHOSEN)).env_remove("LOCALPHOTO_NO_PREFS"));
+        let log = std::fs::read_to_string(tmp.path().join("config/logs/localphoto.log")).unwrap_or_default();
+        for said in [&stderr, &log] {
+            assert!(!said.contains(CHOSEN), "the value is repeated");
+            assert_eq!(said.matches(&format!("argument {} is not valid Unicode text", before.len() + 3)).count(), 1, "{said}");
+        }
+    }
 }
 
 #[test]
@@ -101,7 +132,7 @@ fn a_taken_port_is_said_once_on_standard_error_and_once_in_the_log() {
     let tmp = TestTokenDir::new("once").unwrap();
     let (_held, port) = held_port();
     let failed = format!("failed to bind 127.0.0.1:{port}");
-    let (stderr, log) = stops_with_log(&tmp, &["--control", &port]);
+    let (stderr, log) = stops_with_log(&tmp, &[], &["--control", &port]);
     assert_eq!(stderr.matches(&failed).count(), 1, "{stderr}");
     assert_eq!(log.matches(&failed).count(), 1, "{log}");
 }
@@ -112,11 +143,11 @@ fn a_taken_port_is_said_once_on_standard_error_and_once_in_the_log() {
 fn an_unknown_option_stops_the_app_naming_only_the_option() {
     let (_held, port) = held_port();
     let inline = format!("--control-tokn={CHOSEN}");
-    let with_channel = ["--control", port.as_str()];
-    for before in [&with_channel[..], &[]] {
+    let (by_flag, by_variable) = (["--control", port.as_str()], [("LOCALPHOTO_CONTROL_PORT", port.as_str())]);
+    for (before, env) in [(&by_flag[..], &[][..]), (&[], &by_variable)] {
         for option in [&[inline.as_str()][..], &["--control-tokn", CHOSEN]] {
             let tmp = TestTokenDir::new("unknown").unwrap();
-            let (stderr, log) = stops_with_log(&tmp, &[before, option].concat());
+            let (stderr, log) = stops_with_log(&tmp, env, &[before, option].concat());
             for said in [&stderr, &log] {
                 assert!(!said.contains(CHOSEN), "the value is repeated");
                 assert_eq!(said.matches("unknown option `--control-tokn`").count(), 1, "{said}");
@@ -155,12 +186,11 @@ fn the_token_file_option_is_the_clients() {
 #[test]
 fn what_stands_in_the_ports_place_is_never_repeated() {
     let tmp = TestTokenDir::new("port").unwrap();
+    let (_held, port) = held_port();
     for args in [&["--control", CHOSEN][..], &[&format!("--control={CHOSEN}")], &["--control", "--control-token=bad-value"], &["--control"]] {
-        let stderr = stops(&tmp, &[], args);
+        let stderr = stops(&tmp, &[("LOCALPHOTO_CONTROL_PORT", &port)], args);
         assert_eq!(stderr, "localphoto: --control needs a port number from 1 to 65535\n");
     }
-    let stderr = stops(&tmp, &[("LOCALPHOTO_CONTROL_PORT", CHOSEN)], &[]);
-    assert_eq!(stderr, "localphoto: LOCALPHOTO_CONTROL_PORT needs a port number from 1 to 65535\n");
 }
 
 #[test]
@@ -175,8 +205,6 @@ fn a_token_that_cannot_be_used_stops_the_app_before_the_window() {
     let stderr = stops(&tmp, &[], &["--control", &port, "--control-token", bad]);
     assert!(!stderr.contains(bad), "the value is repeated");
     assert!(stderr.contains("--control-token") && !stderr.contains("unknown option"), "{stderr}");
-    // A token without a channel to use it.
-    let stderr = stops(&tmp, &[], &["--control-token", CHOSEN]);
-    assert!(!stderr.contains(CHOSEN), "the value is repeated");
-    assert!(stderr.contains("--control PORT") && !stderr.contains("unknown option"), "{stderr}");
+    // (A token without a port, and a bad port in the variable, leave no port to hold: they are
+    // `control_args`' own tests.)
 }

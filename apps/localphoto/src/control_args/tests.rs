@@ -65,6 +65,8 @@ fn the_token_leaves_the_arguments_and_needs_a_port() {
     let e = control_channel(Ok(None), None, token).unwrap_err();
     assert!(e.contains("--control PORT") && !e.contains(CHOSEN), "{e}");
     assert_eq!(control_channel(Ok(None), None, Ok(None)), Ok(None));
+    let e = control_channel(Ok(None), Some(CHOSEN.into()), Ok(None)).unwrap_err();
+    assert_eq!(e, "LOCALPHOTO_CONTROL_PORT needs a port number from 1 to 65535");
 }
 
 /// `--help` and `--version` among the other arguments still win over a wrong token.

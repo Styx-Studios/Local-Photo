@@ -395,6 +395,99 @@ fn a_program_started_meanwhile_does_not_hold_the_connection_open() {
     assert!(waited < Duration::from_secs(2), "the client saw the close only after {waited:?}, when the program exited");
 }
 
+/// The same for an app that closes: the program it started runs on, and the client sees the end of
+/// the connection when the app ends. (This test binary again is the app; its program echoes the
+/// test's pipe, so it is alive while the client looks and ends with the test, also a failed one.)
+#[cfg(windows)]
+#[test]
+fn the_connection_ends_with_the_app_while_a_program_it_started_runs() {
+    const APP: &str = "LOCALPHOTO_TEST_APP_ENDS";
+    if let Some(tokens) = std::env::var_os(APP).map(std::path::PathBuf::from) {
+        let (control, requests, port) = listen_in(&TokenDir::at(tokens), short_limits());
+        let requests = requests.attach(&egui::Context::default());
+        println!("port {port}");
+        // Never answered: the app ends with the request in hand.
+        let req = requests.recv_timeout(WAIT).unwrap();
+        assert!(req.take());
+        drop(command("findstr").arg("^").spawn().unwrap());
+        control.handle().close();
+        std::process::exit(0);
+    }
+    let tmp = TestTokenDir::new("app-ends").unwrap();
+    let tokens = tmp.path().join("tokens");
+    let mut app = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "control_server::tests::the_connection_ends_with_the_app_while_a_program_it_started_runs", "--nocapture"])
+        .env(APP, &tokens)
+        .env("LOCALPHOTO_NO_PREFS", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut echo = app.stdin.take().unwrap();
+    let mut said = BufReader::new(app.stdout.take().unwrap());
+    let port: u16 = loop {
+        let mut line = String::new();
+        assert!(said.read_line(&mut line).unwrap() > 0, "the app ended without a channel");
+        if let Some((_, port)) = line.split_once("port ") {
+            break port.trim().parse().unwrap();
+        }
+    };
+    let token = TokenDir::at(tokens).read_port(port).unwrap();
+    let mut client = BufReader::new(dial(port, &format!("{}\n{RUN}\n", auth(token.as_str()))));
+    client.get_ref().set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    assert_eq!(reply(&mut client), authenticated());
+    assert!(app.wait().unwrap().success());
+    let t0 = Instant::now();
+    let mut rest = String::new();
+    let end = client.read_to_string(&mut rest);
+    let waited = t0.elapsed();
+    writeln!(echo, "still running").unwrap();
+    drop(echo);
+    let mut echoed = String::new();
+    said.read_to_string(&mut echoed).unwrap();
+    assert!(echoed.contains("still running"), "the program had ended: nothing was tested");
+    assert!(waited < Duration::from_secs(2), "the app was gone, and the client was still waiting after {waited:?} ({end:?})");
+    assert!(rest.is_empty(), "{rest}");
+}
+
+/// And for a channel whose window is gone while the process stays: the next request ends the
+/// connection.
+#[cfg(windows)]
+#[test]
+fn a_connection_without_a_window_ends_while_a_program_runs() {
+    let tmp = TestTokenDir::new("no-window-left").unwrap();
+    let (control, requests, port) = open_in(&tmp, short_limits());
+    let mut client = BufReader::new(dial(port, &format!("{}\n", auth_for(port, &tmp))));
+    client.get_ref().set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    assert_eq!(reply(&mut client), authenticated());
+    // Ends with its standard input, which this test holds.
+    let mut program = command("findstr").arg("^").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+    drop((control, requests));
+    client.get_mut().write_all(format!("{RUN}\n").as_bytes()).unwrap();
+    let t0 = Instant::now();
+    let mut rest = String::new();
+    let end = client.read_to_string(&mut rest);
+    let waited = t0.elapsed();
+    assert!(program.try_wait().unwrap().is_none(), "the program had ended: nothing was tested");
+    drop(program.stdin.take());
+    program.wait().unwrap();
+    assert!(waited < Duration::from_secs(2), "the client was still waiting after {waited:?} ({end:?})");
+    assert!(end.is_ok() && rest.is_empty(), "the close must be clean: {end:?} {rest}");
+}
+
+/// What the handshake read past its line is not lost, wherever the packet ended.
+#[test]
+fn a_request_split_after_the_token_is_put_together() {
+    let tmp = TestTokenDir::new("split").unwrap();
+    let (_control, requests, port) = open_in(&tmp, short_limits());
+    let _window = Window::answering(requests);
+    let (first, second) = RUN.split_at(20);
+    let mut client = BufReader::new(dial(port, &format!("{}\n{first}", auth_for(port, &tmp))));
+    assert_eq!(reply(&mut client), authenticated());
+    client.get_mut().write_all(format!("{second}\n").as_bytes()).unwrap();
+    assert_eq!(reply(&mut client), json!({"id": 2, "ok": true, "result": "engine.execute"}));
+}
+
 // How long a request waits for its reply.
 
 /// Issue #718: an app that draws no frames (a hidden Wayland window) gets the request given up with

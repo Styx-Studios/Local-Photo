@@ -6,11 +6,11 @@
 //! `LOCALPHOTO_CONTROL_TOKEN`, and with `--connect` to a free port: nothing reads the user's profile
 //! or the default port.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use craft_mcp::control_auth::testing::TestTokenDir;
 use craft_mcp::control_auth::{AcceptLoop, AuthLimits, ChannelName, Gate, Token};
@@ -61,6 +61,68 @@ fn free_listener() -> TcpListener {
     TcpListener::bind("127.0.0.1:0").unwrap()
 }
 
+/// `text` followed by what is not valid Unicode: an argument `std::env::args` would panic on, printing it.
+fn not_text(text: &str) -> std::ffi::OsString {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&text.encode_utf16().chain([0xd800]).collect::<Vec<_>>())
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec([text.as_bytes(), &[0xff]].concat())
+    }
+}
+
+/// How long a child has to end, or to say what a test waits for. It only ends a test where it never does.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// A child of a test, killed if the test ends before it does.
+struct Running(Child);
+
+impl Running {
+    fn start(cmd: &mut Command) -> Self {
+        Self(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap())
+    }
+
+    /// Give it `stdin` as the rest of its standard input and wait for its end: whether it
+    /// succeeded, its standard output and what is left of its standard error.
+    fn ends(mut self, stdin: &str) -> (bool, String, String) {
+        // One that refuses to start has closed the pipe: not this helper's error.
+        let _ = self.0.stdin.take().unwrap().write_all(stdin.as_bytes());
+        let (stdout, stderr) = (all_of(self.0.stdout.take()), all_of(self.0.stderr.take()));
+        let deadline = Instant::now() + WAIT;
+        let status = loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "still running after {WAIT:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        (status.success(), stdout.join().unwrap(), stderr.join().unwrap())
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Ended already, in a test that went well.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Read a pipe to its end on a thread of its own, so a full one never holds the child back.
+fn all_of(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = vec![];
+        if let Some(mut pipe) = pipe {
+            pipe.read_to_end(&mut bytes).unwrap();
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
 /// Run `args` as a user inside `tmp`, with `variable` as `LOCALPHOTO_CONTROL_TOKEN` and `stdin` as its
 /// whole standard input: whether it succeeded, its standard output and its standard error.
 fn cli(tmp: &TestTokenDir, variable: Option<&str>, args: &[&str], stdin: &str) -> (bool, String, String) {
@@ -70,12 +132,7 @@ fn cli(tmp: &TestTokenDir, variable: Option<&str>, args: &[&str], stdin: &str) -
         cmd.env(channel().env_var(), value);
     }
     cmd.args(args).current_dir(tmp.path()).env("LOCALPHOTO_NO_PREFS", "1").env("LOCALPHOTO_CONFIG_DIR", tmp.path().join("config"));
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    // One that refuses to start has closed the pipe: not this helper's error.
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
-    let out = child.wait_with_output().unwrap();
-    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-    (out.status.success(), text(&out.stdout), text(&out.stderr))
+    Running::start(&mut cmd).ends(stdin)
 }
 
 /// `mcp args`, sent one `ui_inspect`.
@@ -156,19 +213,25 @@ fn mcp_waits_for_an_app_that_is_not_running_yet() {
     let port = free_listener().local_addr().unwrap().port();
     let mut cmd = Command::new(BIN);
     tmp.isolate(&mut cmd, &channel()).env(channel().env_var(), CHOSEN).args(["mcp", "--connect", &port.to_string()]);
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let mut said = std::io::BufReader::new(child.stderr.take().unwrap());
-    let mut line = String::new();
-    while !line.contains("will retry on each call") {
-        line.clear();
-        assert!(said.read_line(&mut line).unwrap() > 0, "it ended instead of waiting for the app");
+    let mut server = Running::start(&mut cmd);
+    let said = std::io::BufReader::new(server.0.stderr.take().unwrap());
+    let (say, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in said.lines().map_while(Result::ok) {
+            // The test may be over.
+            let _ = say.send(line);
+        }
+    });
+    loop {
+        let line = lines.recv_timeout(WAIT).expect("it ended, or said nothing, instead of waiting for the app");
         assert!(!line.contains(CHOSEN), "the token is printed");
+        if line.contains("will retry on each call") {
+            break;
+        }
     }
     let app = StandIn::start(TcpListener::bind(("127.0.0.1", port)).unwrap(), Token::parse(CHOSEN).unwrap());
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ui_inspect", "arguments": {}}});
-    writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert_reached(&app, (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::new()));
+    assert_reached(&app, server.ends(&format!("{call}\n")));
 }
 
 #[test]
@@ -199,6 +262,20 @@ fn a_token_that_cannot_be_used_ends_it_with_the_reason_on_standard_error_only() 
     let (ok, _, stderr) = cli(&tmp, None, &["run", "--connect", port, "ui.inspect"], "");
     assert!(!ok && stderr.contains(&format!("control-{port}.token")), "{stderr}");
     assert_eq!(app.methods(), Vec::<String>::new());
+}
+
+/// It may be a token: the error says which argument it is, and never repeats it.
+#[test]
+fn an_argument_that_is_not_text_is_refused_without_being_repeated() {
+    let tmp = TestTokenDir::new("not-text").unwrap();
+    for args in [&["mcp", "--connect", "1", "--control-token"][..], &["run"], &[]] {
+        let mut cmd = Command::new(BIN);
+        tmp.isolate(&mut cmd, &channel()).args(args).arg(not_text(CHOSEN)).current_dir(tmp.path());
+        let (ok, stdout, stderr) = Running::start(&mut cmd).ends("");
+        assert!(!stderr.contains(CHOSEN), "the value is repeated");
+        assert!(!ok && stdout.is_empty(), "{stdout} {stderr}");
+        assert_eq!(stderr, format!("localphoto-cli: argument {} is not valid Unicode text\n", args.len() + 1));
+    }
 }
 
 /// A subcommand that doesn't take an option names it, never what follows its `=`: that may be a token.
