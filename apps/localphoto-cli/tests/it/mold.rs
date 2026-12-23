@@ -57,7 +57,11 @@ fn a_bad_array_step_names_its_index() {
 #[test]
 fn connect_takes_a_bare_port_and_refuses_a_public_host() {
     // A bare port means loopback: the lazy bridge names 127.0.0.1:1 and serves until stdin closes.
-    let out = Command::new(env!("CARGO_BIN_EXE_localphoto-cli")).args(["mcp", "--connect", "1"]).stdin(Stdio::null()).output().unwrap();
+    // As a user inside a temporary folder: `--connect` looks for the app's token in the user's own.
+    let tmp = craft_mcp::control_auth::testing::TestTokenDir::new("cli-mould").unwrap();
+    let mut mcp = Command::new(env!("CARGO_BIN_EXE_localphoto-cli"));
+    let mcp = tmp.isolate(&mut mcp, &craft_mcp::control_auth::ChannelName::new("localphoto").unwrap());
+    let out = mcp.args(["mcp", "--connect", "1"]).stdin(Stdio::null()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stderr).contains("127.0.0.1:1"), "{}", String::from_utf8_lossy(&out.stderr));
     let out =

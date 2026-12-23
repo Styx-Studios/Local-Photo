@@ -35,6 +35,8 @@ pollster = { workspace = true }
 log = { workspace = true }
 # Linux: the desktop's light/dark choice for the System theme (inert elsewhere).
 craft-desktop-theme = { workspace = true }
+# The control channel's gate and token (src/control_server.rs).
+craft-mcp = { workspace = true }
 rfd = { workspace = true }
 
 [build-dependencies]
@@ -54,6 +56,8 @@ objc2-app-kit = { workspace = true }
 objc2-foundation = { workspace = true }
 
 [dev-dependencies]
+# Temporary token folders: no test touches the user's own.
+craft-mcp = { workspace = true, features = ["testing"] }
 # tests record why they skip (`cargo xtask ci` lists the skips)
 localphoto-testkit = { workspace = true }
 

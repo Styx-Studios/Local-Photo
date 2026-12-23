@@ -1488,16 +1488,6 @@ mod tests {
     }
 
     #[test]
-    fn a_control_port_that_is_not_a_number_is_ignored() {
-        assert_eq!(control_port_from("--control", Some("7980".into())), Some(7980));
-        assert_eq!(control_port_from("--control", Some(" 18001 ".into())), Some(18001));
-        assert_eq!(control_port_from("--control", Some("nope".into())), None);
-        assert_eq!(control_port_from("--control", Some(String::new())), None);
-        assert_eq!(control_port_from("--control", Some("70000".into())), None);
-        assert_eq!(control_port_from("LOCALPHOTO_CONTROL_PORT", None), None);
-    }
-
-    #[test]
     fn ui_json_is_written_atomically() {
         let d = dir("atomic");
         let path = d.join("ui.json");
@@ -1607,25 +1597,33 @@ mod tests {
     }
 
     /// #1331: on macOS the process ends inside `on_exit`, before eframe would tear the window down.
+    /// The control channel is closed by then on every system: `main` may never get to drop it.
     /// The check runs in a child (this test binary again), since on macOS it ends the process.
     #[test]
-    fn on_exit_ends_the_process_on_macos() {
-        if std::env::var_os("LOCALPHOTO_TEST_ON_EXIT").is_some() {
+    fn on_exit_ends_the_process_on_macos_with_the_control_channel_closed() {
+        if let Some(tokens) = std::env::var_os("LOCALPHOTO_TEST_ON_EXIT").map(std::path::PathBuf::from) {
+            let control = control_server::tests::open_channel_in(tokens.clone());
+            assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 1, "the token file");
             let app = LocalPhotoApp::new(localphoto_engine::Session::new(), Services::default());
             let mut app = App(
                 app,
                 PrefsWriter::default(),
+                control.handle(),
                 #[cfg(target_os = "macos")]
                 None,
             );
+            // Only `on_exit` closes it, as where the process ends there.
+            std::mem::forget(control);
             println!("calling on_exit");
             eframe::App::on_exit(&mut app, None);
             println!("on_exit returned");
             return;
         }
+        let tmp = craft_mcp::control_auth::testing::TestTokenDir::new("on-exit").unwrap();
+        let tokens = tmp.path().join("tokens");
         let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::on_exit_ends_the_process_on_macos", "--nocapture"])
-            .env("LOCALPHOTO_TEST_ON_EXIT", "1")
+            .args(["--exact", "tests::on_exit_ends_the_process_on_macos_with_the_control_channel_closed", "--nocapture"])
+            .env("LOCALPHOTO_TEST_ON_EXIT", &tokens)
             .env("LOCALPHOTO_NO_PREFS", "1")
             .output()
             .unwrap();
@@ -1633,6 +1631,7 @@ mod tests {
         assert!(out.status.success(), "{stdout}");
         assert!(stdout.contains("calling on_exit"), "the child didn't run the test: {stdout}");
         assert_eq!(stdout.contains("on_exit returned"), !cfg!(target_os = "macos"), "{stdout}");
+        assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 0, "the token file was left behind");
     }
 }
 

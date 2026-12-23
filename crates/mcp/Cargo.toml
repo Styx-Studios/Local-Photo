@@ -14,5 +14,10 @@ workspace = true
 localphoto-engine = { workspace = true }
 localphoto-codecs = { workspace = true }
 localphoto-raster = { workspace = true }
+# The bridge to a running app (`craft_mcp::remote`), which sends its token first.
+craft-mcp = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
+
+[dev-dependencies]
+craft-mcp = { workspace = true, features = ["testing"] }

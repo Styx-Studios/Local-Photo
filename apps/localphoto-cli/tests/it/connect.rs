@@ -1,0 +1,216 @@
+//! `localphoto-cli mcp --connect` and `run --connect` against an app behind the suite's gate, with the
+//! built binary: where the token comes from, what happens when it isn't accepted, and that no
+//! output repeats one.
+//!
+//! Every child runs with its user folders inside a `TestTokenDir`, without
+//! `LOCALPHOTO_CONTROL_TOKEN`, and with `--connect` to a free port: nothing reads the user's profile
+//! or the default port.
+
+use std::io::{BufRead, Write};
+use std::net::TcpListener;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use craft_mcp::control_auth::testing::TestTokenDir;
+use craft_mcp::control_auth::{AcceptLoop, AuthLimits, ChannelName, Gate, Token};
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_localphoto-cli");
+const CHOSEN: &str = "a-token-the-user-chose-0123456789";
+
+fn channel() -> ChannelName {
+    ChannelName::new("localphoto").unwrap()
+}
+
+/// An app that answers every authenticated request with its method, and notes the methods.
+struct StandIn {
+    port: String,
+    methods: Arc<Mutex<Vec<String>>>,
+    _accepting: AcceptLoop,
+}
+
+impl StandIn {
+    fn start(listener: TcpListener, token: Token) -> Self {
+        let port = listener.local_addr().unwrap().port().to_string();
+        let methods = Arc::new(Mutex::new(vec![]));
+        let seen = Arc::clone(&methods);
+        let limits = AuthLimits { timeout: Duration::from_secs(5), refused_grace: Duration::from_millis(50), ..AuthLimits::default() };
+        let accepting = Gate::with_limits(token, limits)
+            .spawn(listener, move |mut reader, mut writer| {
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                    let msg: Value = serde_json::from_str(&line).unwrap();
+                    seen.lock().unwrap().push(msg["method"].as_str().unwrap().to_owned());
+                    if writeln!(writer, "{}", json!({"id": msg["id"], "ok": true, "result": {"reached": msg["method"]}})).is_err() {
+                        return;
+                    }
+                    line.clear();
+                }
+            })
+            .unwrap();
+        Self { port, methods, _accepting: accepting }
+    }
+
+    fn methods(&self) -> Vec<String> {
+        self.methods.lock().unwrap().clone()
+    }
+}
+
+fn free_listener() -> TcpListener {
+    TcpListener::bind("127.0.0.1:0").unwrap()
+}
+
+/// Run `args` as a user inside `tmp`, with `variable` as `LOCALPHOTO_CONTROL_TOKEN` and `stdin` as its
+/// whole standard input: whether it succeeded, its standard output and its standard error.
+fn cli(tmp: &TestTokenDir, variable: Option<&str>, args: &[&str], stdin: &str) -> (bool, String, String) {
+    let mut cmd = Command::new(BIN);
+    tmp.isolate(&mut cmd, &channel());
+    if let Some(value) = variable {
+        cmd.env(channel().env_var(), value);
+    }
+    cmd.args(args).current_dir(tmp.path()).env("LOCALPHOTO_NO_PREFS", "1").env("LOCALPHOTO_CONFIG_DIR", tmp.path().join("config"));
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // One that refuses to start has closed the pipe: not this helper's error.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (out.status.success(), text(&out.stdout), text(&out.stderr))
+}
+
+/// `mcp args`, sent one `ui_inspect`.
+fn bridge(tmp: &TestTokenDir, variable: Option<&str>, args: &[&str]) -> (bool, String, String) {
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ui_inspect", "arguments": {}}});
+    cli(tmp, variable, &[&["mcp"], args].concat(), &format!("{call}\n"))
+}
+
+fn assert_reached(app: &StandIn, (ok, stdout, stderr): (bool, String, String)) {
+    assert!(ok, "{stdout} {stderr}");
+    let reply: Value = serde_json::from_str(stdout.lines().next().unwrap_or_default()).unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply} {stderr}");
+    assert_eq!(app.methods(), ["ui.inspect"]);
+}
+
+#[test]
+fn the_token_comes_from_the_apps_file_or_the_flags() {
+    let tmp = TestTokenDir::new("connect").unwrap();
+    // The file the app writes for its port, found by itself.
+    let listener = free_listener();
+    let token = Token::generate().unwrap();
+    tmp.child_tokens(&channel()).write_for(&listener, &token).unwrap();
+    let app = StandIn::start(listener, token);
+    assert_reached(&app, bridge(&tmp, None, &["--connect", &app.port]));
+
+    let app = StandIn::start(free_listener(), Token::parse(CHOSEN).unwrap());
+    assert_reached(&app, bridge(&tmp, None, &["--connect", &app.port, "--control-token", CHOSEN]));
+
+    let listener = free_listener();
+    let token = Token::generate().unwrap();
+    let file = tmp.tokens().write_for(&listener, &token).unwrap();
+    let app = StandIn::start(listener, token);
+    assert_reached(&app, bridge(&tmp, None, &["--connect", &app.port, "--control-token-file", &file.to_string_lossy()]));
+}
+
+/// `main` takes the variable out of the environment first thing; its value still reaches the bridge,
+/// and wins over the app's file.
+#[test]
+fn the_token_comes_from_the_variable() {
+    let tmp = TestTokenDir::new("variable").unwrap();
+    let listener = free_listener();
+    tmp.child_tokens(&channel()).write_for(&listener, &Token::generate().unwrap()).unwrap();
+    let app = StandIn::start(listener, Token::parse(CHOSEN).unwrap());
+    assert_reached(&app, bridge(&tmp, Some(CHOSEN), &["--connect", &app.port]));
+}
+
+#[test]
+fn run_reaches_the_app_with_the_same_token() {
+    let tmp = TestTokenDir::new("run").unwrap();
+    let app = StandIn::start(free_listener(), Token::parse(CHOSEN).unwrap());
+    for (variable, flags) in [(Some(CHOSEN), &[][..]), (None, &["--control-token", CHOSEN])] {
+        let args = [&["run", "--connect", app.port.as_str()], flags, &["ui.inspect"]].concat();
+        let (ok, stdout, stderr) = cli(&tmp, variable, &args, "");
+        assert!(ok, "{stdout} {stderr}");
+        assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap()["result"], json!({"reached": "ui.inspect"}));
+    }
+    assert_eq!(app.methods(), ["ui.inspect", "ui.inspect"]);
+}
+
+/// The app may start after the MCP server: the calls fail until it does, with the reason, and the
+/// variable's token, gone from the environment, is still the one sent.
+#[test]
+fn mcp_waits_for_an_app_that_is_not_running_yet() {
+    let tmp = TestTokenDir::new("later").unwrap();
+    // Nobody listens there until the server says it is waiting.
+    let port = free_listener().local_addr().unwrap().port();
+    let mut cmd = Command::new(BIN);
+    tmp.isolate(&mut cmd, &channel()).env(channel().env_var(), CHOSEN).args(["mcp", "--connect", &port.to_string()]);
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut said = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    while !line.contains("will retry on each call") {
+        line.clear();
+        assert!(said.read_line(&mut line).unwrap() > 0, "it ended instead of waiting for the app");
+        assert!(!line.contains(CHOSEN), "the token is printed");
+    }
+    let app = StandIn::start(TcpListener::bind(("127.0.0.1", port)).unwrap(), Token::parse(CHOSEN).unwrap());
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ui_inspect", "arguments": {}}});
+    writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_reached(&app, (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::new()));
+}
+
+#[test]
+fn a_token_that_cannot_be_used_ends_it_with_the_reason_on_standard_error_only() {
+    let tmp = TestTokenDir::new("refused").unwrap();
+    let app = StandIn::start(free_listener(), Token::generate().unwrap());
+    let port = app.port.as_str();
+    let wrong = "not-the-token-of-this-app-0123456789";
+    for command in [&["mcp"][..], &["run"]] {
+        for (variable, args, says) in [
+            (None, &["--connect", port, "--control-token", wrong][..], "refused the control token"),
+            (Some(wrong), &["--connect", port], "refused the control token"),
+            (Some("bad-value"), &["--connect", port], "LOCALPHOTO_CONTROL_TOKEN"),
+            (None, &["--connect", port, "--control-token", "bad-value"], "--control-token"),
+            // A headless session has no channel.
+            (None, &["--control-token", wrong], "--connect"),
+            (None, &["--connect", "192.168.1.5:7980"], "loopback only"),
+        ] {
+            let args = [command, args, if command[0] == "run" { &["ui.inspect"][..] } else { &[] }].concat();
+            let (ok, stdout, stderr) = cli(&tmp, variable, &args, "");
+            assert!(!stderr.contains(wrong) && !stderr.contains("bad-value"), "a token is printed");
+            assert!(!ok && stdout.is_empty(), "{command:?}: {stdout} {stderr}");
+            assert!(stderr.contains(says), "{command:?}: {says}: {stderr}");
+            assert!(!stderr.contains("start it with"), "the app is running: {stderr}");
+        }
+    }
+    // No token anywhere: `run` names where it looked. (`mcp` waits: the app may not be running yet.)
+    let (ok, _, stderr) = cli(&tmp, None, &["run", "--connect", port, "ui.inspect"], "");
+    assert!(!ok && stderr.contains(&format!("control-{port}.token")), "{stderr}");
+    assert_eq!(app.methods(), Vec::<String>::new());
+}
+
+/// A subcommand that doesn't take an option names it, never what follows its `=`: that may be a token.
+#[test]
+fn an_unknown_option_is_named_without_its_value() {
+    let tmp = TestTokenDir::new("unknown").unwrap();
+    let option = format!("--control-token={CHOSEN}");
+    let mistyped = format!("--control-tokn={CHOSEN}");
+    for args in [
+        &[option.as_str()][..],
+        &["render", &option],
+        &["commands", &option],
+        &["merge", "hdr", &option],
+        &["synth-merge", "hdr", &option],
+        &["snapshot", &option],
+        &["calibrate", &option],
+        &["denoise-serve", &option],
+        &["mcp", &mistyped],
+        &["run", &mistyped, "ui.inspect"],
+    ] {
+        let (ok, stdout, stderr) = cli(&tmp, None, args, "");
+        let text = stdout + &stderr;
+        assert!(!text.contains(CHOSEN), "`{}` repeated the value", args[0]);
+        assert!(!ok, "{}", args[0]);
+        assert!(text.contains("`--control-tok"), "`{}` doesn't name the option: {text}", args[0]);
+    }
+}

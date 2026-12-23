@@ -3660,6 +3660,7 @@ version = "0.3.7"
 dependencies = [
  "chrono",
  "craft-desktop-theme",
+ "craft-mcp",
  "craft-update",
  "eframe",
  "egui",
@@ -3933,6 +3934,7 @@ dependencies = [
 name = "localphoto-mcp"
 version = "0.3.7"
 dependencies = [
+ "craft-mcp",
  "localphoto-codecs",
  "localphoto-engine",
  "localphoto-raster",

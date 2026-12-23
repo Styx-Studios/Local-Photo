@@ -23,10 +23,14 @@ localphoto-ui-egui = { workspace = true }
 localphoto-codecs = { workspace = true }
 localphoto-raster = { workspace = true }
 localphoto-merge = { workspace = true }
-# The suite's MCP plumbing: `--connect` normalization (bare port = loopback; public host refused).
+# The suite's MCP plumbing: `--connect` (bare port = loopback; public host refused) and the token of the app it reaches.
 craft-mcp = { workspace = true }
 serde_json = { workspace = true }
 dhat = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Temporary token folders: no test touches the user's own.
+craft-mcp = { workspace = true, features = ["testing"] }
 
 [features]
 default = ["denoise"]

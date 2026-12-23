@@ -603,12 +603,22 @@ fn a_library_open_in_another_process_is_refused() {
     let _ = std::fs::remove_dir_all(&lib);
 }
 
+/// `run args`, which must fail, as a user inside a temporary folder: `--connect` looks for the app's
+/// token in the user's own.
+fn connect_fails(args: &[&str]) -> String {
+    let tmp = craft_mcp::control_auth::testing::TestTokenDir::new("cli-hint").unwrap();
+    let mut cmd = Command::new(BIN);
+    let o = tmp.isolate(&mut cmd, &craft_mcp::control_auth::ChannelName::new("localphoto").unwrap()).arg("run").args(args).output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(!o.status.success(), "{err}");
+    err
+}
+
 /// Issue #167: when `--connect ADDR` cannot reach the app, the recovery hint must name the port
 /// ADDR actually names — following the old fixed "7980" left the retry connecting elsewhere.
 #[test]
 fn connect_failure_hint_names_the_attempted_port() {
-    let (ok, _lines, err) = run_cli(&["--connect", "127.0.0.1:18437", "ui.inspect"], None);
-    assert!(!ok);
+    let err = connect_fails(&["--connect", "127.0.0.1:18437", "ui.inspect"]);
     assert!(err.contains("--control 18437"), "the hint must name the port it tried: {err}");
     assert!(!err.contains("--control 7980"), "{err}");
 }
@@ -620,18 +630,15 @@ fn connect_failure_hint_names_the_attempted_port() {
 #[test]
 fn connect_bare_port_is_treated_as_loopback_port() {
     // Bare port: the failure hint names that port.
-    let (ok, _lines, err) = run_cli(&["--connect", "18437", "ui.inspect"], None);
-    assert!(!ok);
+    let err = connect_fails(&["--connect", "18437", "ui.inspect"]);
     assert!(err.contains("--control 18437"), "bare port must reach the hint: {err}");
     assert!(!err.contains("--control 7980"), "{err}");
     // `<host>:<port>` still works (issue #167 case).
-    let (ok, _lines, err) = run_cli(&["--connect", "127.0.0.1:18437", "ui.inspect"], None);
-    assert!(!ok);
+    let err = connect_fails(&["--connect", "127.0.0.1:18437", "ui.inspect"]);
     assert!(err.contains("--control 18437"), "{err}");
     // `--connect=<bare-port>` already worked (the `a.starts_with("--connect=")` arm); spot-check
     // the hint matches its port too.
-    let (ok, _lines, err) = run_cli(&["--connect=18437", "ui.inspect"], None);
-    assert!(!ok);
+    let err = connect_fails(&["--connect=18437", "ui.inspect"]);
     assert!(err.contains("--control 18437"), "{err}");
 }
 

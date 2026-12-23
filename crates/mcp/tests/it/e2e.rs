@@ -4,10 +4,11 @@
 
 use std::io::{BufRead, BufReader, Cursor, Write};
 use std::net::TcpListener;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use craft_mcp::control_auth::{AcceptLoop, Gate, Token, TokenSource};
 use localphoto_mcp::{Backend, Headless, ProgressHook, Remote, Server, base64_decode};
 use serde_json::{Value, json};
 
@@ -93,8 +94,8 @@ fn file_writers_advertise_destructive_effects() {
         assert_eq!(preview["annotations"]["readOnlyHint"], true);
         assert_eq!(preview["annotations"]["destructiveHint"], false);
     }
-    let addr = fake_app();
-    let mut server = Server::new(Box::new(Remote::connect(&addr).unwrap()));
+    let app = FakeApp::start();
+    let mut server = Server::new(Box::new(app.connect()));
     let replies = session(&mut server, &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
     let screenshot = tools.iter().find(|t| t["name"] == "screenshot").unwrap();
@@ -140,36 +141,49 @@ fn import_render_export_real_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A stand-in for the desktop app's control server: JSON lines over TCP, answered by a headless
-/// backend (the real app answers the same methods from its UI thread).
-fn fake_app() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap().to_string();
-    std::thread::spawn(move || {
-        let mut backend = Headless::demo();
-        for stream in listener.incoming().flatten() {
-            let mut out = stream.try_clone().unwrap();
-            for line in BufReader::new(stream).lines() {
-                let Ok(line) = line else { break };
-                let msg: Value = serde_json::from_str(&line).unwrap();
-                let reply = match backend.call(msg["method"].as_str().unwrap(), msg["params"].clone()) {
-                    Ok(v) => json!({"id": msg["id"], "ok": true, "result": v}),
-                    Err(e) => json!({"id": msg["id"], "ok": false, "error": e}),
-                };
-                if writeln!(out, "{reply}").is_err() {
-                    break;
+/// A stand-in for the desktop app's control server: the suite's gate, then JSON lines answered by a
+/// headless backend (the real app answers the same methods from its UI thread).
+struct FakeApp {
+    addr: String,
+    token: Token,
+    _accepting: AcceptLoop,
+}
+
+impl FakeApp {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let token = Token::generate().unwrap();
+        let backend = Mutex::new(Headless::demo());
+        let accepting = Gate::new(token.clone())
+            .spawn(listener, move |reader, mut out| {
+                for line in reader.lines() {
+                    let Ok(line) = line else { break };
+                    let msg: Value = serde_json::from_str(&line).unwrap();
+                    let reply = match backend.lock().unwrap().call(msg["method"].as_str().unwrap(), msg["params"].clone()) {
+                        Ok(v) => json!({"id": msg["id"], "ok": true, "result": v}),
+                        Err(e) => json!({"id": msg["id"], "ok": false, "error": e}),
+                    };
+                    if writeln!(out, "{reply}").is_err() {
+                        break;
+                    }
                 }
-            }
-        }
-    });
-    addr
+            })
+            .unwrap();
+        Self { addr, token, _accepting: accepting }
+    }
+
+    fn connect(&self) -> Remote {
+        Remote::new(craft_mcp::remote::Remote::connect_authenticated(&self.addr, TokenSource::Fixed(self.token.clone())).unwrap())
+    }
 }
 
 #[test]
 fn remote_set_exposure_and_render() {
-    let addr = fake_app();
-    let remote = Remote::connect(&addr).unwrap();
+    let app = FakeApp::start();
+    let remote = app.connect();
     assert!(remote.has_ui());
+    assert_eq!(remote.describe(), format!("remote {}", app.addr));
     let mut server = Server::new(Box::new(remote));
     exposure_roundtrip(&mut server);
 }
@@ -178,7 +192,8 @@ fn remote_set_exposure_and_render() {
 fn remote_unreachable_is_a_tool_error() {
     // Bind and drop to get a port with (almost certainly) nothing listening.
     let addr = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
-    let mut server = Server::new(Box::new(Remote::lazy(&addr)));
+    let nobody = craft_mcp::remote::Remote::lazy_authenticated(&addr, TokenSource::Fixed(Token::generate().unwrap()));
+    let mut server = Server::new(Box::new(Remote::new(nobody)));
     let r = session(&mut server, &[call(1, "query_photos", json!({}))]);
     assert_eq!(r[0]["result"]["isError"], true);
     assert!(r[0]["result"]["content"][0]["text"].as_str().unwrap().contains("not reachable"));
