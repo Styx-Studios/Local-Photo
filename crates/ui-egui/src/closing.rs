@@ -133,6 +133,10 @@ impl LocalPhotoApp {
     /// first because it is what can't be made again; a sidecar can, and its folder may be the one that doesn't
     /// answer. Harmless when repeated: what didn't change is not written again.
     pub fn save_for_session_end(&mut self, save_preferences: impl FnOnce(&mut Self)) {
+        self.save_for_session_end_within(SESSION_END_WAIT, save_preferences);
+    }
+
+    fn save_for_session_end_within(&mut self, wait: Duration, save_preferences: impl FnOnce(&mut Self)) {
         use localphoto_engine::guard;
         let started = Instant::now();
         self.session.defer_sidecars = true;
@@ -149,7 +153,7 @@ impl LocalPhotoApp {
             log::error!("the session ends: {e}");
         }
         self.session.defer_sidecars = false;
-        let deadline = started + SESSION_END_WAIT;
+        let deadline = started + wait;
         if let Err(e) = guard::catch("the sidecars at the end of the session", || self.session.retry_unsaved_sidecars_until(deadline)) {
             log::error!("the session ends: {e}");
         }

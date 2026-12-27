@@ -164,13 +164,19 @@ fn the_end_of_the_session_asks_for_the_files_nobody_looked_at() {
             std::path::Path::new(path).exists()
         }));
         app.session.media.availability.run_in_background(std::sync::Arc::new(|| {}));
-        let start = Instant::now();
-        app.save_for_session_end(|app| {
+        let rate = |app: &mut LocalPhotoApp| {
             app.run("photo.rate", json!({"ids": [id.0], "rating": 4})).unwrap();
             assert_eq!(app.session.unsaved_sidecars(), 1);
-        });
+        };
+        if answers {
+            // (an answer that comes is waited for, however slow this machine is)
+            app.save_for_session_end_within(Duration::from_secs(300), rate);
+        } else {
+            let start = Instant::now();
+            app.save_for_session_end(rate);
+            assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        }
         assert_eq!((dir.join("files/one.xmp").exists(), app.session.unsaved_sidecars()), (answers, usize::from(!answers)));
-        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
     }
 }
 

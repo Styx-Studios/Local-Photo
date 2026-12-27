@@ -746,9 +746,12 @@ mod tests {
         let late = s.segmenter.results.0.clone();
         let answer = || worker::Outcome { tag: Tag::Prepare, result: Err("late".into()), superseded: false, notice: None };
         late.send(answer()).unwrap();
-        s.segmenter.library_changed();
+        let dir = localphoto_testkit::scratch("segment-next-library");
+        s.open_library(&dir, false).unwrap();
         assert!(late.send(answer()).is_err(), "nobody waits for it");
         assert!(s.segment_poll().messages.is_empty());
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn seg_box(side: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> SegMask {
