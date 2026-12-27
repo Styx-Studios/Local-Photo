@@ -198,7 +198,10 @@ fn a_component_left_as_it_was_gets_no_name() {
     ask(&mut h, "ui.key", json!({"key": "Enter"}));
     assert!(h.app.ui.renaming_mask.is_none());
     assert_eq!((name(&h), h.app.session.undo.len()), (None, undo));
-    // Changed, it is a name.
+    // Changed, it is a name. (Half a second of frames first, or egui counts four clicks in one burst.)
+    for _ in 0..30 {
+        h.step();
+    }
     ask(&mut h, "ui.clickWidget", json!({"id": "component:0", "count": 2}));
     h.step();
     ask(&mut h, "ui.text", json!({"text": " 2"}));

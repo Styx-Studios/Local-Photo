@@ -163,14 +163,12 @@ mod tests {
     use super::inspect_files;
     use localphoto_raw::{BlackLevel, Cfa, ColorData, DngWriteOptions, OpcodeLists, Orientation, RawData, RawFormat, RawImage, Rect, write_dng};
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TempDir(PathBuf);
 
     impl TempDir {
         fn new() -> Self {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let path = std::env::temp_dir().join(format!("localphoto-rawinfo-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let path = localphoto_testkit::scratch("rawinfo");
             std::fs::create_dir(&path).expect("create test directory");
             Self(path)
         }
