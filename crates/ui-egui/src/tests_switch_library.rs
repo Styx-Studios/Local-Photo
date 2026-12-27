@@ -160,7 +160,7 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
     assert!(app.ui.dismissed_faces.is_empty() && app.ui.unnamed_selected.is_empty() && app.ui.external_edits.is_empty());
     assert!(app.ui.dialog.is_none() && app.gesture.is_none());
     let first = dir.join("first").to_string_lossy().into_owned();
-    let counted = [
+    let known = [
         Dialog::DeleteKeyword { keyword: "Harbour".into(), count: 3 },
         Dialog::RemoveFolder { path: "photos".into(), name: "photos".into(), count: 3, disk: false },
         Dialog::SynchronizeFolder {
@@ -173,16 +173,25 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
             remove_missing: true,
             read_metadata: false,
         },
+        Dialog::RenameKeyword { from: "Harbour".into(), to: "Port".into() },
+        Dialog::MoveKeyword { keyword: "Harbour".into(), parent: None },
+        Dialog::MergeKeywords { from: vec!["Harbour".into()], into: "Port".into() },
+        Dialog::RenamePerson { from: "Ann".into(), to: "Anna".into(), merge: false },
+        crate::panels::keyword_list::edit_dialog(&app, "Harbour"),
+        crate::panels::keyword_list::create_dialog_inside(&app, Some("Harbour".into())),
     ];
-    for (dialog, next) in counted.into_iter().zip([&first, &second, &first]) {
-        app.ui.dialog = Some(dialog);
-        app.run("app.openLibrary", json!({"path": next})).unwrap();
-        assert_eq!(app.ui.dialog, None);
+    let mut libraries = [&first, &second].into_iter().cycle();
+    for dialog in known {
+        app.ui.dialog = Some(dialog.clone());
+        app.run("app.openLibrary", json!({"path": libraries.next()})).unwrap();
+        assert_eq!(app.ui.dialog, None, "{dialog:?}");
     }
     // A dialog that names nothing of the library stays.
-    app.ui.dialog = Some(Dialog::About);
-    app.run("app.openLibrary", json!({"path": second})).unwrap();
-    assert_eq!(app.ui.dialog, Some(Dialog::About));
+    for dialog in [Dialog::About, crate::panels::keyword_list::create_dialog_inside(&app, None)] {
+        app.ui.dialog = Some(dialog.clone());
+        app.run("app.openLibrary", json!({"path": libraries.next()})).unwrap();
+        assert_eq!(app.ui.dialog, Some(dialog));
+    }
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }
