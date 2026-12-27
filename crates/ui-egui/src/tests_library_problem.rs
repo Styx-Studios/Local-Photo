@@ -75,7 +75,7 @@ fn a_notice_prompt_over_the_launch_list_takes_escape_without_quitting_it() {
 
 #[test]
 fn unopenable_library_asks_instead_of_running_a_demo() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-libproblem-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-libproblem");
     let _ = std::fs::remove_dir_all(&dir);
     let lib = dir.join("lib");
     std::fs::create_dir_all(&lib).unwrap();

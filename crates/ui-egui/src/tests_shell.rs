@@ -215,7 +215,7 @@ fn guardas_shots() {
     use crate::state::{RightPanel, ViewMode};
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/qa-guardas");
     std::fs::create_dir_all(&directory).unwrap();
-    let model_dir = std::env::temp_dir().join(format!("lp-shots-{}", std::process::id()));
+    let model_dir = localphoto_testkit::scratch("lp-shots");
     std::fs::create_dir_all(&model_dir).unwrap();
     let model = model_dir.join("Mine.onnx");
     std::fs::write(&model, localphoto_faces::synthetic::tiny_embedder_model(512)).unwrap();

@@ -29,7 +29,7 @@ fn loupe() -> Headless {
 
 /// A portrait "cover": an opaque magenta masthead across its top quarter, transparent below.
 fn cover(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("lc-layout-image-{tag}-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-layout-image-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let img = localphoto_raster::Rgba8::from_fn(300, 400, |_, y| if y < 100 { BAND } else { [0, 0, 0, 0] });

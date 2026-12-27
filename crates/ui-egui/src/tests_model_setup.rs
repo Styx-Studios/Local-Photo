@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::{LocalPhotoApp, Services, model_setup, state::Dialog};
 
 fn setup(name: &str) -> (LocalPhotoApp, PathBuf, PhotoId) {
-    let dir = std::env::temp_dir().join(format!("lc-model-flow-{name}-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-model-flow-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     let mut s = Session::new().with_fs();
     s.open_library(dir.join("library"), true).unwrap();

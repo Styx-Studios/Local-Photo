@@ -142,7 +142,7 @@ fn is_roving_star(f: &craft_a11y::Finding) -> bool {
 #[test]
 fn tab_reaches_every_control() {
     // a face model file for the terms dialog
-    let dir = std::env::temp_dir().join(format!("lp-reach-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lp-reach");
     std::fs::create_dir_all(&dir).unwrap();
     let model = dir.join("Mine.onnx");
     std::fs::write(&model, localphoto_faces::synthetic::tiny_embedder_model(512)).unwrap();

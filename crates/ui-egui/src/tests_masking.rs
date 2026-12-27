@@ -576,7 +576,7 @@ fn mask_list_rename_hide_and_overlay_colour() {
     let r = h.request("ui.clickWidget", json!({"id": format!("mask:{first}"), "count": 2}), T);
     assert_eq!(r["ok"], true, "{r}");
     h.settle(Duration::from_secs(5));
-    assert_eq!(h.app.ui.renaming_mask.as_ref().map(|r| r.0), Some(first), "double-click starts renaming");
+    assert_eq!(h.app.ui.renaming_mask.as_ref().map(|r| r.mask), Some(first), "double-click starts renaming");
     h.request("ui.key", json!({"key": "A", "cmd": true}), T);
     h.request("ui.text", json!({"text": "Sky"}), T);
     h.request("ui.key", json!({"key": "Enter"}), T);
@@ -1081,13 +1081,12 @@ fn b_adds_to_quick_collection_in_the_grid_and_brushes_in_edit() {
 
 #[test]
 fn local_folder_tree_expands_and_browses() {
-    let base = std::env::temp_dir().join(format!("lc-ui-tree-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-ui-tree");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("Trip/Day 1")).unwrap();
     std::fs::create_dir_all(base.join(".hidden")).unwrap();
     let mut h = detail("panel.edit");
     exec(&mut h, "view.leftPanel", json!({"show": true}));
-    h.hide_home_above(&base);
     exec(&mut h, "local.addRoot", json!({"path": base.to_string_lossy()}));
     exec(&mut h, "library.browse", json!({"path": base.to_string_lossy()}));
     h.settle(SETTLE);
@@ -1113,13 +1112,12 @@ fn local_folder_tree_expands_and_browses() {
 /// the copy drawn later took the clicks of the one drawn first (issue #1093).
 #[test]
 fn local_folder_listed_twice_opens_and_closes_each_row() {
-    let base = std::env::temp_dir().join(format!("lc-ui-twice-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-ui-twice");
     let _ = std::fs::remove_dir_all(&base);
     let inner = base.join("Inner");
     std::fs::create_dir_all(inner.join("Sub")).unwrap();
     let mut h = detail("panel.edit");
     exec(&mut h, "view.leftPanel", json!({"show": true}));
-    h.hide_home_above(&base);
     let (base_s, inner_s) = (base.to_string_lossy().to_string(), inner.to_string_lossy().to_string());
     let sub = inner.join("Sub").to_string_lossy().to_string();
     exec(&mut h, "local.addRoot", json!({"path": base_s}));
@@ -1166,7 +1164,7 @@ fn geometry_slider_drag_marks_the_grid() {
 
 #[test]
 fn edit_in_external_editor_opens_the_copy() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-ext-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-ext");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opened: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
@@ -1197,7 +1195,7 @@ fn edit_in_external_editor_opens_the_copy() {
 /// another copy each time).
 #[test]
 fn edit_in_reports_an_editor_that_wont_open_without_failing() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-ext-fail-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-ext-fail");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let services = Services { png: None, open_with: Some(Box::new(|_: &str, _: &str| Err("the editor quit".into()))), ..Default::default() };
@@ -1219,7 +1217,7 @@ fn edit_in_reports_an_editor_that_wont_open_without_failing() {
 /// the host to find; when the host can't find it, no copy is made.
 #[test]
 fn edit_in_photocraft_opens_a_psd_copy() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-pcraft-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-pcraft");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opened: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
@@ -1280,7 +1278,7 @@ fn edit_in_photocraft_opens_a_psd_copy() {
 #[test]
 fn open_original_in_external_editor_hands_over_the_raw_itself() {
     use localphoto_catalog::{Op, Photo, Source};
-    let dir = std::env::temp_dir().join(format!("lc-ui-orig-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-orig");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opened: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
@@ -1364,7 +1362,7 @@ fn open_original_in_external_editor_hands_over_the_raw_itself() {
 #[test]
 fn open_original_refuses_anything_that_is_not_a_photo_file() {
     use localphoto_catalog::{Op, Photo, Source};
-    let dir = std::env::temp_dir().join(format!("lc-ui-gate-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-gate");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opened: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
@@ -1575,7 +1573,7 @@ fn soft_proofing_flags_out_of_gamut_colours_and_makes_proof_copies() {
     let r = h.request("engine.execute", json!({"command": "view.softProof", "params": {"space": "cmyk"}}), T);
     assert_ne!(r["ok"], true);
     // a device (printer) profile, its intent and Simulate Paper & Ink
-    let dir = std::env::temp_dir().join(format!("proof-profile-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("proof-profile");
     std::fs::create_dir_all(&dir).unwrap();
     let icc = dir.join("printer.icc");
     std::fs::write(&icc, localphoto_codecs::icc::write_named(localphoto_codecs::NamedSpace::Srgb)).unwrap();
@@ -1615,7 +1613,7 @@ fn ai_masks_without_the_model_offer_the_download() {
     use crate::state::Dialog;
     use localphoto_engine::segment::Segmenter;
     let mut h = detail("panel.masking");
-    let dir = std::env::temp_dir().join(format!("lc-ui-no-sam3-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-no-sam3");
     h.app.session.segmenter.dir = Some(dir.clone());
     h.app.session.segmenter.mirrors_file = Some(dir.join("none.txt"));
     let t = std::time::Instant::now();

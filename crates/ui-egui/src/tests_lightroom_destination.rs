@@ -30,7 +30,7 @@ struct Fixture {
 impl Fixture {
     /// Make the folders and the fake catalog (an earlier run's leftovers removed).
     fn new(tag: &str) -> Fixture {
-        let root = std::env::temp_dir().join(format!("lc-ui-lrdest-{tag}-{}", std::process::id()));
+        let root = localphoto_testkit::scratch(&format!("lc-ui-lrdest-{tag}"));
         let _ = std::fs::remove_dir_all(&root);
         let lr = root.join("Lightroom");
         std::fs::create_dir_all(&lr).unwrap();

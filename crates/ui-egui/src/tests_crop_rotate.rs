@@ -459,7 +459,7 @@ fn a_drag_from_just_inside_a_handle_resizes_not_moves() {
 /// without a word.
 #[test]
 fn auto_straighten_says_when_it_finds_nothing() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-auto-straighten-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-auto-straighten");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let img = localphoto_raster::Rgba8 { width: 64, height: 48, data: vec![[90, 120, 160, 255]; 64 * 48] };

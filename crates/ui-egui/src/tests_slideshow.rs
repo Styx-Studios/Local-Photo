@@ -779,7 +779,7 @@ fn settings_shows_the_titles_and_the_preview_shows_a_title_screen() {
 fn template_browser_previews_on_hover_applies_and_manages_user_templates() {
     use localphoto_engine::slide_template::SlideLook;
     let mut h = grid();
-    let dir = std::env::temp_dir().join(format!("lc-ui-sstpl-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-sstpl");
     let _ = std::fs::remove_dir_all(&dir);
     h.app.session.slide_templates_dir = Some(dir.clone());
     let first = h.app.session.visible_cloned()[0];

@@ -873,7 +873,7 @@ fn local_now(app: &mut LocalPhotoApp, ui: &egui::Ui) -> Option<LocalNow> {
     if !SidebarSection::Local.available() {
         return None;
     }
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    let home = localphoto_engine::host::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
     let mut builtin: Vec<(String, String)> = Vec::new();
     if !home.is_empty() {
         for (name, sub) in [("Pictures", "Pictures"), ("Desktop", "Desktop"), ("Downloads", "Downloads"), ("Home", "")] {

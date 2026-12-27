@@ -45,7 +45,7 @@ struct TempFolder(std::path::PathBuf);
 
 impl TempFolder {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("lc-ui-{tag}-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("lc-ui-{tag}"));
         let _ = std::fs::remove_dir_all(&dir);
         Self(dir)
     }

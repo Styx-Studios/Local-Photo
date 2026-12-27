@@ -1472,18 +1472,22 @@ pub(crate) fn unknown_tags_warning(ui: &mut egui::Ui, template: &str) {
 }
 
 /// Insert `tag` into `text` at the text cursor of the field `edit_id` (replacing its selection);
-/// appended when the field never had a cursor. The cursor ends up after the tag.
+/// appended when the field never had a cursor. The cursor ends up after the tag, and the insertion is one
+/// step of the field's undo.
 pub(crate) fn insert_at_cursor(ctx: &egui::Context, edit_id: egui::Id, text: &mut String, tag: &str) {
     use egui::text::{CCursor, CCursorRange};
-    let mut state = egui::text_edit::TextEditState::load(ctx, edit_id).unwrap_or_default();
+    use egui::text_edit::TextEditState;
     let n = text.chars().count();
-    let (a, b) = state.cursor.char_range().map_or((n, n), |r| {
+    let (a, b) = TextEditState::load(ctx, edit_id).unwrap_or_default().cursor.char_range().map_or((n, n), |r| {
         let (x, y) = (r.primary.index.0.min(n), r.secondary.index.0.min(n));
         (x.min(y), x.max(y))
     });
     let byte = |c: usize| text.char_indices().nth(c).map_or(text.len(), |(i, _)| i);
     let (ba, bb) = (byte(a), byte(b));
+    let before = text.clone();
     text.replace_range(ba..bb, tag);
+    TextEditState::record_edit(ctx, edit_id, &before, text);
+    let mut state = TextEditState::load(ctx, edit_id).unwrap_or_default();
     state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(a + tag.chars().count()))));
     state.store(ctx, edit_id);
     ctx.memory_mut(|m| m.request_focus(edit_id));

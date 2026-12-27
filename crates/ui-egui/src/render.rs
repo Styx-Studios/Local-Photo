@@ -1448,7 +1448,7 @@ mod thumbnail_tests {
 
     #[test]
     fn resizing_the_disk_cache_keeps_textures_and_skips_rebuilds() {
-        let lib = std::env::temp_dir().join(format!("lc-ui-thumb-resize-{}", std::process::id()));
+        let lib = localphoto_testkit::scratch("lc-ui-thumb-resize");
         let _ = std::fs::remove_dir_all(&lib);
         let mut s = Session::new().with_fs();
         s.open_library(&lib, false).unwrap();

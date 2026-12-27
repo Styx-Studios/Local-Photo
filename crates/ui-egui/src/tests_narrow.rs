@@ -105,7 +105,7 @@ fn every_dialog_fits_the_narrow_window() {
     problems.extend(outside(&h, "main", &base));
 
     // a face model file for the terms dialog
-    let dir = std::env::temp_dir().join(format!("lp-narrow-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lp-narrow");
     std::fs::create_dir_all(&dir).unwrap();
     let model = dir.join("Mine.onnx");
     std::fs::write(&model, localphoto_faces::synthetic::tiny_embedder_model(512)).unwrap();

@@ -951,9 +951,9 @@ pub struct UiState {
     /// a request made while the panel can't show expires.
     #[serde(skip)]
     pub focus_keywords: Option<u64>,
-    /// A mask being renamed in the Masks list: its id and the edited name.
+    /// A mask, or one of its components, being renamed in the Masking panel.
     #[serde(skip)]
-    pub renaming_mask: Option<(u32, String)>,
+    pub renaming_mask: Option<MaskRename>,
     /// The Describe field (AI mask from a text prompt) while open: how the selection combines
     /// (`new` mask, or `add`/`subtract`/`intersect` on the selected one) and the text typed.
     #[serde(skip)]
@@ -965,8 +965,6 @@ pub struct UiState {
     /// each click or description, so the pass runs once the clicking stops (monotonic app time).
     #[serde(skip)]
     pub detail_due: Option<(f64, u32)>,
-    /// A mask component being renamed inline: (mask id, component index, name).
-    pub renaming_component: Option<(u32, usize, String)>,
     /// Close the window on the next frame (File → Quit).
     #[serde(skip)]
     pub quit: bool,
@@ -1128,6 +1126,17 @@ impl Dialog {
     pub fn create_preset() -> Dialog {
         Dialog::CreatePreset { name: String::new(), group: "User Presets".into(), groups: default_preset_groups() }
     }
+}
+
+/// A name being typed in the Masking panel. Mask ids repeat from photo to photo, so it says whose mask it is:
+/// on another photo the edit is dropped, as an open face name is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskRename {
+    pub photo: localphoto_catalog::PhotoId,
+    pub mask: u32,
+    /// The component by its index; `None` for the mask itself.
+    pub component: Option<usize>,
+    pub text: String,
 }
 
 /// A face's name being typed in the loupe: which face, and what has been typed so far.
@@ -1566,7 +1575,6 @@ impl Default for UiState {
             describe: None,
             detail_due: None,
             sam_downloading: false,
-            renaming_component: None,
             quit: false,
             dragging_photos: None,
             reveal_album: None,

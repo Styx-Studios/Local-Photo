@@ -650,7 +650,15 @@ pub fn name_editor(
     let shown = egui::Area::new(egui::Id::unique("face-name-editor")).order(egui::Order::Foreground).fixed_pos(at).constrain(true).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_min_width(230.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut edit.text).hint_text("Name").desired_width(220.0));
+            let field = egui::Id::unique("face-name-field");
+            // the box of another face, opened while this one had the focus: its undo is not this name's
+            if edit.fresh
+                && let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), field)
+            {
+                state.clear_undoer();
+                state.store(ui.ctx(), field);
+            }
+            let r = ui.add(egui::TextEdit::singleline(&mut edit.text).id(field).hint_text("Name").desired_width(220.0));
             register(ui, "field:faceName", r.rect);
             if edit.fresh {
                 r.request_focus();

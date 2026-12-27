@@ -1758,7 +1758,7 @@ fn a_renamed_folder_keeps_its_place_in_the_tree() {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    let base = std::env::temp_dir().join(format!("lc-ui-rename-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-ui-rename");
     let _ = std::fs::remove_dir_all(&base);
     let _cleanup = Cleanup(base.clone());
     std::fs::create_dir_all(base.join("pics/trip")).unwrap();
@@ -1815,7 +1815,7 @@ fn a_folder_menu_locates_its_missing_tree_only() {
         }
     }
 
-    let base = std::env::temp_dir().join(format!("lc-ui-locate-folder-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-ui-locate-folder");
     let _ = std::fs::remove_dir_all(&base);
     let _cleanup = Cleanup(base.clone());
     let new_trip = base.join("new/trip");
@@ -2175,7 +2175,7 @@ fn a_menu_commands_toast_shows_after_a_while() {
 /// zero, so a while into a session it had always already expired.
 #[test]
 fn the_tracklog_toast_shows_after_a_while() {
-    let dir = std::env::temp_dir().join(format!("lc-tracklog-toast-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-tracklog-toast");
     std::fs::create_dir_all(&dir).unwrap();
     let gpx = dir.join("walk.gpx");
     std::fs::write(
@@ -2203,7 +2203,7 @@ fn the_tracklog_toast_shows_after_a_while() {
 #[test]
 fn recognise_faces_stays_off_until_a_model_is_chosen() {
     let mut h = demo([1400.0, 900.0], json!({"view": "photoGrid"}));
-    let dir = std::env::temp_dir().join(format!("lc-ui-faces-toggle-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-faces-toggle");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     h.app.session.face_models_dir = Some(dir.join("models"));
@@ -2252,7 +2252,7 @@ fn local_photos_cannot_be_added_to_albums_until_they_join_my_photos() {
     let mut h = demo([1400.0, 900.0], json!({"view": "photoGrid", "leftPanel": true}));
     let album = h.app.session.execute("album.create", &json!({"name": "Trip", "addSelected": false})).unwrap()["id"].as_u64().unwrap();
     let album_id = localphoto_catalog::AlbumId(album);
-    let dir = std::env::temp_dir().join(format!("lc-ui-albums-local-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-albums-local");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let img = localphoto_raster::Rgba8::from_fn(24, 16, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
@@ -2384,7 +2384,7 @@ fn right_click_add_to_album_offers_a_new_album_when_there_is_none() {
 /// the review can't offer (a folder, or an album deleted while the scan ran) leaves its album empty.
 #[test]
 fn an_album_menu_imports_into_that_album() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-album-import-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-album-import");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..2u8 {

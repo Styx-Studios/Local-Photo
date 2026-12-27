@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn import_photos_waits_for_its_dialog_and_runs_with_the_answer() {
-        let dir = std::env::temp_dir().join(format!("lc-pick-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-pick");
         let photo = photo_in(&dir);
         let (mut h, asked) = app_with_picker();
         // the command returns at once: no review of its own yet, the native dialog is up
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_folder_dialog_fills_in_one_path_and_a_save_dialog_names_the_file() {
-        let dir = std::env::temp_dir().join(format!("lc-pick-folder-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-pick-folder");
         let _photo = photo_in(&dir);
         let (mut h, asked) = app_with_picker();
         h.app.run("file.addFolder", json!({})).unwrap();
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn without_a_picker_the_synchronous_dialog_answers_at_once() {
-        let dir = std::env::temp_dir().join(format!("lc-pick-sync-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-pick-sync");
         let photo = photo_in(&dir);
         let mut app = LocalPhotoApp::new(localphoto_engine::Session::with_demo(), Default::default());
         let p = photo.clone();

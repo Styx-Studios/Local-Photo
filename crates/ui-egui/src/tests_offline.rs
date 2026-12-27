@@ -100,7 +100,7 @@ fn offline_library(calls: &Calls, nas: &Arc<Nas>) -> Session {
         let p = Photo::new(PhotoId(i + 1), Source::File { path }, &format!("IMG_{i:03}.jpg"), "JPEG", 600, 400, "2026-01-01T00:00:00");
         s.catalog.apply(Op::AddPhoto { photo: Box::new(p) }).unwrap();
     }
-    s.media.smart_dir = Some(std::env::temp_dir().join("localphoto-offline-smart-previews-none"));
+    s.media.smart_dir = Some(localphoto_testkit::scratch("localphoto-offline-smart-previews-none"));
     let (c, nas, ui_thread) = (calls.clone(), nas.clone(), std::thread::current().id());
     s.media.availability.set_probe(Arc::new(move |_| {
         c.record();
@@ -179,7 +179,7 @@ fn offline_originals_never_block_a_frame() {
 /// on the UI thread, and Cancel stops it with what was read so far added.
 #[test]
 fn import_reads_files_off_the_ui_thread_and_can_be_cancelled() {
-    let dir = std::env::temp_dir().join(format!("lc-ui-slow-import-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-slow-import");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let n = 120;

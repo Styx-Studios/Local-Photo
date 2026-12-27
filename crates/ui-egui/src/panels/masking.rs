@@ -9,6 +9,7 @@ use super::edit::apply_slider_out;
 use super::right::header;
 use crate::LocalPhotoApp;
 use crate::icons::{Icon, paint};
+use crate::state::MaskRename;
 use crate::theme::Tokens;
 use crate::widgets::{divider, icon_button, one_line, register, slider, text_button};
 
@@ -89,6 +90,9 @@ fn tile_layout(width: f32, label: impl Fn(f32) -> f32) -> (usize, f32, f32) {
 pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
     let t = Tokens::get(ui.ctx());
     let d = app.session.develop_of(id).unwrap_or_default();
+    if app.ui.renaming_mask.as_ref().is_some_and(|r| r.photo != id) {
+        app.ui.renaming_mask = None;
+    }
     header(ui, "Masking");
     egui::Frame::NONE.inner_margin(egui::Margin { left: 24, right: 22, top: 0, bottom: 10 }).show(ui, |ui| {
         ui.label(egui::RichText::new(crate::i18n::tr("Create New Mask")).color(t.text_dim));
@@ -217,10 +221,10 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
         let count = d.masks.len();
         for (index, m) in d.masks.iter().enumerate() {
             let sel = app.session.active_mask == Some(m.id);
-            if let Some((rid, name)) = app.ui.renaming_mask.as_mut().filter(|(rid, _)| *rid == m.id) {
+            if let Some(edit) = app.ui.renaming_mask.as_mut().filter(|r| r.component.is_none() && r.mask == m.id) {
                 // inline rename: Enter (or leaving the field) commits, Escape cancels
-                let rid = *rid;
-                let r = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width()).id_salt(("maskRename", rid)));
+                let rid = m.id;
+                let r = ui.add(egui::TextEdit::singleline(&mut edit.text).desired_width(ui.available_width()).id_salt(("maskRename", rid)));
                 register(ui, format!("maskRename:{rid}"), r.rect);
                 if !r.has_focus() && !r.lost_focus() {
                     r.request_focus();
@@ -228,11 +232,8 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     app.ui.renaming_mask = None;
                 } else if r.lost_focus() {
-                    let name = name.trim().to_string();
+                    save_open_names(app);
                     app.ui.renaming_mask = None;
-                    if !name.is_empty() && name != m.name {
-                        let _ = app.run("mask.rename", json!({"id": rid, "name": name}));
-                    }
                 }
                 continue;
             }
@@ -281,9 +282,9 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
                 let _ = app.run("mask.select", json!({"id": m.id}));
             }
             if resp.double_clicked() {
-                app.ui.renaming_mask = Some((m.id, m.name.clone()));
+                app.ui.renaming_mask = Some(MaskRename { photo: id, mask: m.id, component: None, text: m.name.clone() });
             }
-            crate::widgets::context_menu(&resp, |ui| mask_menu(app, ui, m.id, &m.name, m.visible, index, count));
+            crate::widgets::context_menu(&resp, |ui| mask_menu(app, ui, id, m, index, count));
             if sel {
                 // right under the selected mask: ＋ adds to it, − takes away from it (any mask
                 // type; Describe… opens its field here)
@@ -320,21 +321,22 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
                     localphoto_develop::MaskOp::Subtract => "− ",
                     localphoto_develop::MaskOp::Intersect => "∩ ",
                 };
-                if let Some((_, _, name)) = app.ui.renaming_component.as_mut().filter(|(mid, k, _)| *mid == m.id && *k == i) {
+                if let Some(edit) = app.ui.renaming_mask.as_mut().filter(|r| r.component == Some(i) && r.mask == m.id) {
                     // inline rename: Enter (or leaving the field) commits, Escape cancels
-                    let r = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width() - 30.0).id_salt(("compRename", m.id, i)));
+                    let r = ui.add(egui::TextEdit::singleline(&mut edit.text).desired_width(ui.available_width() - 30.0).id_salt((
+                        "compRename",
+                        m.id,
+                        i,
+                    )));
                     register(ui, format!("componentRename:{i}"), r.rect);
                     if !r.has_focus() && !r.lost_focus() {
                         r.request_focus();
                     }
                     if ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
-                        app.ui.renaming_component = None;
+                        app.ui.renaming_mask = None;
                     } else if r.lost_focus() {
-                        let name = name.trim().to_string();
-                        app.ui.renaming_component = None;
-                        if Some(&name) != c.name.as_ref() {
-                            let _ = app.run("mask.component", json!({"id": m.id, "component": i, "action": "rename", "name": name}));
-                        }
+                        save_open_names(app);
+                        app.ui.renaming_mask = None;
                     }
                     return;
                 }
@@ -348,7 +350,7 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
                 let resp = resp.inner;
                 register(ui, format!("component:{i}"), resp.rect);
                 if resp.double_clicked() {
-                    app.ui.renaming_component = Some((m.id, i, label.clone()));
+                    app.ui.renaming_mask = Some(MaskRename { photo: id, mask: m.id, component: Some(i), text: label.clone() });
                 }
                 crate::widgets::context_menu(&resp, |ui| component_row_menu(app, ui, m.id, i, &label, m.components.len()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -424,7 +426,8 @@ fn menu_label(source: &str) -> &str {
 }
 
 /// The right-click menu of a mask in the Masks list.
-fn mask_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: u32, name: &str, visible: bool, index: usize, count: usize) {
+fn mask_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, photo: PhotoId, mask: &localphoto_develop::Mask, index: usize, count: usize) {
+    let (id, visible) = (mask.id, mask.visible);
     let mut run = |ui: &mut egui::Ui, label: &str, enabled: bool, cmd: &str, p: serde_json::Value| {
         if ui.add_enabled(enabled, egui::Button::new(menu_label(label))).clicked() {
             let _ = app.run(cmd, p);
@@ -440,7 +443,7 @@ fn mask_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: u32, name: &str, vi
     run(ui, "Move Down", index + 1 < count, "mask.move", json!({"id": id, "delta": 1}));
     ui.separator();
     if ui.button(crate::i18n::tr("Rename…")).clicked() {
-        app.ui.renaming_mask = Some((id, name.to_string()));
+        app.ui.renaming_mask = Some(MaskRename { photo, mask: id, component: None, text: mask.name.clone() });
         ui.close();
     }
     if ui.button(crate::i18n::tr("Delete Mask")).clicked() {
@@ -688,7 +691,9 @@ fn component_row_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, mask: u32, k: 
     crate::widgets::menu_button(ui, crate::i18n::tr("Subtract"), |ui| component_menu(app, ui, "subtract"));
     ui.separator();
     if ui.button(crate::i18n::tr("Rename…")).clicked() {
-        app.ui.renaming_component = Some((mask, k, label.to_string()));
+        if let Some(photo) = app.session.active() {
+            app.ui.renaming_mask = Some(MaskRename { photo, mask, component: Some(k), text: label.to_string() });
+        }
         ui.close();
     }
     let del = if count == 1 {
@@ -699,6 +704,28 @@ fn component_row_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, mask: u32, k: 
     if ui.button(del).clicked() {
         let _ = app.run("mask.component", json!({"id": mask, "component": k, "action": "delete"}));
         ui.close();
+    }
+}
+
+/// Save the name being typed, if there is one and it changed. The commands rename the active photo's masks, so
+/// a name typed for another photo's is not given to one of its own.
+pub(crate) fn save_open_names(app: &mut LocalPhotoApp) {
+    let Some(edit) = app.ui.renaming_mask.clone() else { return };
+    if app.session.active() != Some(edit.photo) {
+        return;
+    }
+    let d = app.session.develop_of(edit.photo).unwrap_or_default();
+    let Some(mask) = d.masks.iter().find(|m| m.id == edit.mask) else { return };
+    let name = edit.text.trim();
+    match edit.component {
+        // a mask always has a name
+        None if !name.is_empty() && name != mask.name => {
+            let _ = app.run("mask.rename", json!({"id": mask.id, "name": name}));
+        }
+        Some(i) if mask.components.get(i).is_some_and(|c| Some(name) != c.name.as_deref()) => {
+            let _ = app.run("mask.component", json!({"id": mask.id, "component": i, "action": "rename", "name": name}));
+        }
+        _ => {}
     }
 }
 

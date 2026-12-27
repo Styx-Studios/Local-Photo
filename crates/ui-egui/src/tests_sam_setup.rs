@@ -17,7 +17,7 @@ struct Fixture {
 impl Fixture {
     fn new(name: &str) -> Self {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("lc-sam-folder-{name}-{}-{stamp}", std::process::id()));
+        let root = localphoto_testkit::scratch(&format!("lc-sam-folder-{name}-{stamp}"));
         let mut app = LocalPhotoApp::new(localphoto_engine::Session::new(), Services::default());
         app.session.segmenter.dir = Some(root.join("custom/models/sam3"));
         Self { app, root }

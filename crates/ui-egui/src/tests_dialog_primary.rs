@@ -27,7 +27,7 @@ fn png(dir: &std::path::Path, name: &str) -> String {
 #[test]
 fn the_import_review_puts_its_confirm_on_the_right_as_the_primary_action() {
     // Given the import review of two photos
-    let dir = std::env::temp_dir().join(format!("lc-ui-dialog-primary-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-dialog-primary");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let paths = [png(&dir, "a.png"), png(&dir, "b.png")];

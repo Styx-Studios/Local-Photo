@@ -516,10 +516,7 @@ pub const NO_EXPORT_FOLDER: &str = "Choose an export folder first.";
 /// Default export folder: `~/Pictures/Local Photo Exports` (`%USERPROFILE%\Pictures\Local Photo Exports`
 /// on Windows, where `HOME` usually isn't set). Empty when no home folder is known.
 pub fn default_export_dir() -> String {
-    let home = if cfg!(windows) { std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) } else { std::env::var_os("HOME") };
-    home.filter(|h| !h.is_empty())
-        .map(|h| std::path::PathBuf::from(h).join("Pictures").join("Local Photo Exports").to_string_lossy().into_owned())
-        .unwrap_or_default()
+    localphoto_engine::host::home_dir().map(|h| h.join("Pictures").join("Local Photo Exports").to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Export the selected photos (UI command `app.export`). Params: see

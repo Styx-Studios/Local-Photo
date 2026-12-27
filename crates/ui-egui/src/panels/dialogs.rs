@@ -621,7 +621,8 @@ pub fn show(app: &mut LocalPhotoApp, ctx: &egui::Context, blocked: bool) {
                             [("Name", "{name}"), ("Date–Name", "{date}_{name}"), ("Title–Seq", "{title}-{seq:3}"), ("Custom–Seq", "Photo-{seq:3}")].iter().enumerate()
                         {
                             if crate::widgets::text_button(ui, &format!("renamePreset-{i}"), label, template == tpl).clicked() {
-                                *template = tpl.to_string();
+                                let before = std::mem::replace(template, tpl.to_string());
+                                egui::text_edit::TextEditState::record_edit(ui.ctx(), template_id, &before, template);
                             }
                         }
                     });

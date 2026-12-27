@@ -932,7 +932,7 @@ mod in_the_loupe {
 
     /// Load a Display P3 monitor profile (`app.displayProfile`), as Settings ▸ Display does.
     fn use_display_profile(h: &mut Headless) {
-        let dir = std::env::temp_dir().join(format!("localphoto-zoom-display-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let dir = localphoto_testkit::scratch("localphoto-zoom-display");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("p3.icc");
         std::fs::write(&path, localphoto_codecs::icc::write_named(localphoto_codecs::NamedSpace::DisplayP3)).expect("profile written");

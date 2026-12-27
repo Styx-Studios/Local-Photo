@@ -391,7 +391,7 @@ mod import_review {
     /// Write an original procedural PNG in a unique temporary directory for a real import.
     fn fixture() -> Fixture {
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("lc-import-tree-{}-{unique}", std::process::id()));
+        let path = localphoto_testkit::scratch(&format!("lc-import-tree-{unique}"));
         std::fs::create_dir(&path).unwrap();
         let pixels =
             localphoto_raster::Rgba8 { width: 40, height: 30, data: (0..1200).map(|i| [(i % 40 * 6) as u8, 31, (i / 40 * 8) as u8, 255]).collect() };

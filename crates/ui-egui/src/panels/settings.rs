@@ -475,7 +475,7 @@ fn import_tab(app: &mut LocalPhotoApp, ui: &mut egui::Ui, t: &Tokens) {
         [("copyright", "Copyright", "© 2026 Your Name", d.copyright.clone()), ("creator", "Creator", "Your Name", d.creator.clone())]
     {
         row(ui, t, label, |ui| {
-            let id = egui::Id::unique(("settingsMeta", key));
+            let id = import_text_id(key);
             let mut text: String = ui.data(|m| m.get_temp(id)).unwrap_or(value.clone());
             let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(hint_text).desired_width(240.0));
             register(ui, format!("field:settings.{key}"), r.rect);
@@ -569,18 +569,44 @@ fn import_tab(app: &mut LocalPhotoApp, ui: &mut egui::Ui, t: &Tokens) {
                 }
             });
             row(ui, t, crate::i18n::tr("Album"), |ui| {
-                let id = egui::Id::unique("auto-album");
+                let id = import_text_id("album");
                 let mut name = ui.data(|m| m.get_temp::<String>(id)).unwrap_or_else(|| d.auto_album.clone().unwrap_or_default());
                 let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(crate::i18n::tr("None")).desired_width(180.0));
                 if r.lost_focus() {
                     let _ = app.run("library.autoImport", json!({"album": name.trim()}));
                 }
-                ui.data_mut(|m| m.insert_temp(id, name));
+                if r.has_focus() {
+                    ui.data_mut(|m| m.insert_temp(id, name));
+                } else {
+                    ui.data_mut(|m| m.remove::<String>(id));
+                }
             });
         }
     }
     if app.session.library.is_none() {
         hint(ui, t, crate::i18n::tr("In-memory session: these settings last until Local Photo quits."));
+    }
+}
+
+/// Where the text typed in the Copyright, Creator or auto-import Album field of the import settings is kept between frames.
+fn import_text_id(key: &str) -> egui::Id {
+    egui::Id::unique(("settingsMeta", key))
+}
+
+/// Save what is typed in the import settings' text fields; they stay open.
+pub(crate) fn save_open_fields(app: &mut LocalPhotoApp, ctx: &egui::Context) {
+    for key in ["copyright", "creator"] {
+        let Some(text) = ctx.data(|d| d.get_temp::<String>(import_text_id(key))) else { continue };
+        let defaults = &app.session.import_defaults;
+        let saved = if key == "copyright" { &defaults.copyright } else { &defaults.creator };
+        if text.trim() != saved {
+            let _ = app.run("library.preferences", json!({"import": {key: text.trim()}}));
+        }
+    }
+    if let Some(name) = ctx.data(|d| d.get_temp::<String>(import_text_id("album")))
+        && name.trim() != app.session.import_defaults.auto_album.as_deref().unwrap_or_default()
+    {
+        let _ = app.run("library.autoImport", json!({"album": name.trim()}));
     }
 }
 
@@ -1610,7 +1636,7 @@ mod tests {
     /// The folder scan before an import's review counts too: it ends in an import into the open library.
     #[test]
     fn open_library_is_refused_while_an_import_scan_runs() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-switchscan-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-switchscan");
         let _ = std::fs::create_dir_all(&dir);
         let mut app = LocalPhotoApp::new(localphoto_engine::Session::with_demo(), crate::Services::default());
         app.run("photo.setReference", json!({})).unwrap();

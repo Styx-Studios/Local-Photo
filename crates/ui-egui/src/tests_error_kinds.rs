@@ -40,7 +40,7 @@ fn ai_mask_errors_offer_the_model_by_kind() {
 #[test]
 fn run_typed_keeps_the_kind_and_run_the_message() {
     let mut h = demo();
-    let dir = std::env::temp_dir().join(format!("lc-ui-error-kinds-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-ui-error-kinds");
     let _ = std::fs::remove_dir_all(&dir);
     h.app.session.face_models_dir = Some(dir.join("models"));
     let typed = h.app.run_typed("faces.detect", json!({})).unwrap_err();

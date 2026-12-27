@@ -78,7 +78,7 @@ fn app_with_screenshot_files() -> (LocalPhotoApp, Arc<Mutex<Option<(usize, usize
 }
 
 fn temp_png(name: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("localphoto-{name}-{}.png", std::process::id()));
+    let path = localphoto_testkit::scratch(&format!("localphoto-{name}.png"));
     let _ = std::fs::remove_file(&path);
     path
 }
@@ -647,7 +647,7 @@ fn text_field_ime_commit_replaces_the_selection() {
 }
 
 fn shot_dir(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("localphoto-shot-{name}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("localphoto-shot-{name}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).expect("temp screenshot folder");
     d

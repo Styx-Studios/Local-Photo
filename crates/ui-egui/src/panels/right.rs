@@ -758,13 +758,14 @@ fn info(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
         // GPS: typed as "lat, lon" (or degrees / minutes / seconds); empty clears it
         let gps_mixed = mixed.contains(&"gps");
         let gps = if gps_mixed { String::new() } else { m.gps.map(|(la, lo)| format!("{la:.6}, {lo:.6}")).unwrap_or_default() };
-        let gid = egui::Id::unique("info-gps");
+        let gid = field_edit_id("gps");
         ui.label(egui::RichText::new("GPS").size(11.5).color(t.text_dim));
         let mut edit: FieldEdit = ui.data(|d| d.get_temp(gid)).unwrap_or_else(|| FieldEdit::new(&gps, gps_mixed, &targets));
         let hint = crate::i18n::tr(if gps_mixed { MIXED } else { "latitude, longitude" });
         let r = crate::text_field::TextField::singleline("field:gps", &mut edit.text).hint(hint).label("GPS").width(f32::INFINITY).show(ui);
         edit.typed |= edit.text != edit.start;
         if r.editing {
+            edit.pass = ui.ctx().cumulative_pass_nr();
             ui.data_mut(|d| d.insert_temp(gid, edit.clone()));
         } else {
             ui.data_mut(|d| d.remove::<FieldEdit>(gid));
@@ -931,12 +932,14 @@ struct FieldEdit {
     mixed: bool,
     /// Something was typed or deleted since.
     typed: bool,
+    /// The egui pass the field was last drawn in.
+    pass: u64,
 }
 
 impl FieldEdit {
     fn new(value: &str, mixed: bool, targets: &[PhotoId]) -> Self {
         let ids = targets.iter().map(|id| id.0).collect();
-        FieldEdit { text: value.to_string(), start: value.to_string(), ids, mixed, typed: false }
+        FieldEdit { text: value.to_string(), start: value.to_string(), ids, mixed, typed: false, pass: 0 }
     }
 
     /// A Mixed field that was typed in and left empty: it clears the field on every selected photo.
@@ -960,6 +963,46 @@ const META_TEXT_KEYS: [&str; 12] = [
     "state",
     "country",
 ];
+
+/// Where the edit of the field `key` (a `photo.setMeta` one) is kept between frames.
+fn field_edit_id(key: &str) -> egui::Id {
+    egui::Id::unique(("info-field", key))
+}
+
+/// Save what is typed in the Info panel's fields, for the photos each edit began on. The fields stay open; what was
+/// saved is where their edit starts from now on.
+pub(crate) fn save_open_fields(app: &mut LocalPhotoApp, ctx: &egui::Context) {
+    save_fields(app, ctx, |_| true);
+}
+
+/// Save the edits whose field is no longer drawn: its panel was closed, or changed for another, in the middle of one.
+pub(crate) fn save_fields_left(app: &mut LocalPhotoApp, ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr();
+    save_fields(app, ctx, |edit| edit.pass.saturating_add(1) < pass);
+}
+
+fn save_fields(app: &mut LocalPhotoApp, ctx: &egui::Context, which: impl Fn(&FieldEdit) -> bool) {
+    for key in META_TEXT_KEYS.into_iter().chain(["gps"]) {
+        let id = field_edit_id(key);
+        let Some(mut edit) = ctx.data(|d| d.get_temp::<FieldEdit>(id)).filter(&which) else { continue };
+        let text = if key == "gps" { edit.text.trim() } else { edit.text.as_str() }.to_string();
+        let drawn = edit.pass.saturating_add(1) >= ctx.cumulative_pass_nr();
+        if text != edit.start || edit.clears() {
+            match app.run("photo.setMeta", json!({"ids": edit.ids, key: text})) {
+                Ok(_) => {
+                    edit.start = text;
+                    edit.typed = false;
+                }
+                Err(e) => app.toast(ctx, e),
+            }
+        }
+        if drawn {
+            ctx.data_mut(|d| d.insert_temp(id, edit));
+        } else {
+            ctx.data_mut(|d| d.remove::<FieldEdit>(id));
+        }
+    }
+}
 
 /// The value of one of [`META_TEXT_KEYS`].
 fn meta_text<'a>(m: &'a localphoto_catalog::Meta, key: &str) -> Option<&'a str> {
@@ -1063,7 +1106,7 @@ fn copyright_status(app: &mut LocalPhotoApp, ui: &mut egui::Ui, current: localph
 fn meta_field(app: &mut LocalPhotoApp, ui: &mut egui::Ui, label: &str, key: &str, value: &str, lines: usize, mixed: bool, targets: &[PhotoId]) {
     let t = Tokens::get(ui.ctx());
     ui.label(egui::RichText::new(crate::i18n::tr(label)).size(11.5).color(t.text_dim));
-    let id = egui::Id::unique(("info-field", key));
+    let id = field_edit_id(key);
     let value = if mixed { "" } else { value };
     let mut edit: FieldEdit = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| FieldEdit::new(value, mixed, targets));
     let widget = format!("field:{key}");
@@ -1077,6 +1120,7 @@ fn meta_field(app: &mut LocalPhotoApp, ui: &mut egui::Ui, label: &str, key: &str
     edit.typed |= edit.text != edit.start;
     // the typed text outlives frames while it is edited (the photo's value is drawn otherwise)
     if r.editing {
+        edit.pass = ui.ctx().cumulative_pass_nr();
         ui.data_mut(|d| d.insert_temp(id, edit.clone()));
     } else {
         ui.data_mut(|d| d.remove::<FieldEdit>(id));

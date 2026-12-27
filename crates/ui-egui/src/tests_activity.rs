@@ -250,7 +250,7 @@ fn slow_import(tag: &str, n: usize) -> (Headless, std::path::PathBuf) {
 /// racing the 100 ms-per-file clock. The hold gives up after 60 s, so a failed test never leaves
 /// the import thread spinning.
 fn gated_import(tag: &str, n: usize, gate: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> (Headless, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("lc-activity-{tag}-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-activity-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..n {
@@ -341,7 +341,7 @@ fn scan_shows_a_row_and_cancel_closes_it() {
 
 /// A library of three bracketed DNGs (−2, 0, +2 EV) on disk, all selected.
 fn bracket(tag: &str) -> (Headless, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("lc-activity-{tag}-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-activity-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut paths = Vec::new();
@@ -418,7 +418,7 @@ fn merge_dialog_remembers_the_last_settings_per_kind() {
 /// rest.
 #[test]
 fn batch_merge_runs_each_set_in_turn() {
-    let dir = std::env::temp_dir().join(format!("lc-activity-batch-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-activity-batch");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut paths = Vec::new();
@@ -462,7 +462,7 @@ fn batch_merge_runs_each_set_in_turn() {
 #[test]
 fn find_missing_shows_an_indeterminate_row() {
     let mut h = demo();
-    let dir = std::env::temp_dir().join(format!("lc-activity-findmissing-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-activity-findmissing");
     std::fs::create_dir_all(&dir).unwrap();
     // run directly, not through a request (which runs frames): the search of an empty folder is over at once, but its
     // result is applied between frames, and the row is there until then
@@ -480,7 +480,7 @@ fn find_missing_shows_an_indeterminate_row() {
 #[test]
 fn auto_import_listing_has_no_row() {
     let mut h = demo();
-    let dir = std::env::temp_dir().join(format!("lc-activity-autoimport-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-activity-autoimport");
     std::fs::create_dir_all(&dir).unwrap();
     h.app.session.import_defaults.auto_folder = Some(dir.to_string_lossy().to_string());
     // the watched folder is listed every few seconds, quietly
