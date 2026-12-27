@@ -67,6 +67,7 @@
   "Imported {n} preset{}, {f} file{} not readable": "{n} préréglage{} importé(s), {f} fichier{} illisible(s)",
   "Imported {profiles} profile{} (Profile browser ▸ their groups)": "{profiles} profil{} importé(s) (Navigateur de profils → leurs groupes)",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Les fichiers annexes XMP de {n} photos n'ont pas pu être écrits (leur dossier est-il hors ligne ?). Local Photo continue d'essayer.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Les fichiers annexes XMP de {n} photos de la bibliothèque qui vient d'être fermée n'ont pas pu être écrits (leur dossier est-il hors ligne ?). La bibliothèque conserve leurs données.",
   "XMP profile \"{profile}\" was not applied for {path}; colors may differ from Lightroom.": "Le profil XMP « {profile} » n’a pas été appliqué à {path} ; les couleurs peuvent différer de Lightroom.",
   "Lightroom geometry was not preserved for {path}; {mode} will be recalculated.": "La géométrie Lightroom de {path} n’a pas été conservée ; {mode} sera recalculé.",
   "Lightroom geometry for {path} was not preserved; saved transform is ignored because Upright is Off.": "La géométrie Lightroom de {path} n’a pas été conservée ; la transformation enregistrée est ignorée, car Upright est désactivé.",

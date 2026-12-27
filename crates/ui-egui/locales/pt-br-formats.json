@@ -93,6 +93,7 @@
   "Showing {n} of {}": "Mostrando {n} de {}",
   "Smart album: {}": "Álbum inteligente: {}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Não foi possível gravar os arquivos XMP de {n} fotos (a pasta está offline?). O Local Photo continua tentando.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Não foi possível gravar os arquivos XMP de {n} fotos da biblioteca que acabou de ser fechada (a pasta está offline?). A biblioteca guarda os dados delas.",
   "Undo {}": "Desfazer {}",
   "Updated “{name}”": "“{name}” atualizado",
   "Version {} — a clean-room, pure-Rust photo library and raw developer.": "Versão {} — uma biblioteca de fotos e revelador RAW em Rust puro, desenvolvida de forma independente.",

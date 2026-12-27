@@ -63,6 +63,7 @@
   "Import failed: {e}": "Import fehlgeschlagen: {e}",
   "Import warnings ({n}):\n{warnings}": "Importwarnungen ({n}):\n{warnings}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Die XMP-Begleitdateien von {n} Fotos konnten nicht geschrieben werden (ist ihr Ordner offline?). Local Photo versucht es weiter.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Die XMP-Begleitdateien von {n} Fotos der gerade geschlossenen Bibliothek konnten nicht geschrieben werden (ist ihr Ordner offline?). Ihre Daten bleiben in der Bibliothek.",
   "XMP profile \"{profile}\" was not applied for {path}; colors may differ from Lightroom.": "XMP-Profil „{profile}“ wurde für {path} nicht angewendet; Farben können von Lightroom abweichen.",
   "Lightroom geometry was not preserved for {path}; {mode} will be recalculated.": "Lightroom-Geometrie wurde für {path} nicht beibehalten; {mode} wird neu berechnet.",
   "Lightroom geometry for {path} was not preserved; saved transform is ignored because Upright is Off.": "Lightroom-Geometrie für {path} wurde nicht beibehalten; gespeicherte Transformation wird ignoriert, weil die Perspektivkorrektur aus ist.",

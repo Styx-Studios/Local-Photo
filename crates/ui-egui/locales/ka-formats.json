@@ -275,6 +275,7 @@
   "Slideshow exported: {what}": "Slideshow exported: {what}",
   "Template preview: {name}": "Template preview: {name}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.",
   "Update “{name}” with Current Settings": "Update “{name}” with Current Settings",
   "Updated {name}": "Updated {name}",
   "new, inside {parent}": "new, inside {parent}",

@@ -72,6 +72,7 @@
   "Showing {n} of {}": "{}枚中{n}枚を表示",
   "Smart album: {}": "スマートアルバム：{}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "{n} 枚の写真の XMP サイドカーを書き込めませんでした（フォルダーがオフラインではありませんか？）。Local Photo は再試行を続けます。",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "閉じたライブラリの {n} 枚の写真の XMP サイドカーを書き込めませんでした（フォルダーがオフラインではありませんか？）。データはライブラリに残っています。",
   "Undo {}": "取り消す：{}",
   "Version {} — a clean-room, pure-Rust photo library and raw developer.": "バージョン{} — Rust製の写真管理・RAW現像アプリ",
   "Version: {}": "バージョン：{}",

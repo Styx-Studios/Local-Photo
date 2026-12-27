@@ -281,6 +281,7 @@
   " · {n} skipped (could not be rendered)": " · pominięte (nie udało się wyrenderować): {n}",
   "{n} raws can now be developed from their raw data": "Pliki RAW, które można już wywołać z danych surowych: {n}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Nie udało się zapisać plików XMP dla zdjęć ({n}) — czy ich folder jest niedostępny? Local Photo ponawia próby.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Nie udało się zapisać plików XMP dla zdjęć ({n}) z właśnie zamkniętej biblioteki — czy ich folder jest niedostępny? Biblioteka zachowuje ich dane.",
   "Create the keyword “{name}”": "Utwórz słowo kluczowe „{name}”",
   "new, inside {parent}": "nowe, w {parent}",
   "Keywords of {n} selected photos": "Słowa kluczowe zaznaczonych zdjęć ({n})",

@@ -249,6 +249,7 @@
   "•  {assumption}": "•  {assumption}",
   "… and {more} more": "… a dalších {more}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Nepodařilo se zapsat přidružené soubory XMP u fotografií v počtu {n} (není jejich složka offline?). Local Photo to bude zkoušet dál.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Soubory XMP u fotografií v počtu {n} z právě zavřené knihovny se nepodařilo zapsat (není jejich složka offline?). Jejich data zůstávají v knihovně.",
   "Create the keyword “{name}”": "Vytvořit klíčové slovo „{name}“",
   "new, inside {parent}": "nové, pod {parent}",
   "Keywords of {n} selected photos": "Klíčová slova vybraných fotografií (počet: {n})",

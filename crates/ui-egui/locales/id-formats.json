@@ -72,6 +72,7 @@
   "Showing {n} of {}": "Menampilkan {n} dari {}",
   "Smart album: {}": "Album pintar: {}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "File sidecar XMP untuk {n} foto tidak dapat ditulis (apakah foldernya sedang offline?). Local Photo akan terus mencoba.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "File sidecar XMP untuk {n} foto dari pustaka yang baru ditutup tidak dapat ditulis (apakah foldernya sedang offline?). Datanya tetap tersimpan di pustaka.",
   "Undo {}": "Urungkan {}",
   "Version {} — a clean-room, pure-Rust photo library and raw developer.": "Versi {} — pustaka foto dan pengolah raw yang dibuat secara clean-room dengan Rust murni.",
   "Version: {}": "Versi: {}",

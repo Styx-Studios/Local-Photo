@@ -184,6 +184,7 @@
   "Template preview: {name}": "Mallipohjan esikatselu: {name}",
   "The SAM 3 download failed: {e}": "SAM 3:n lataus epäonnistui: {e}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Kuvien XMP-sivutiedostoja ei voitu kirjoittaa ({n}; onko niiden kansio offline-tilassa?). Local Photo yrittää edelleen.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Juuri suljetun kirjaston kuvien XMP-sivutiedostoja ei voitu kirjoittaa ({n}; onko niiden kansio offline-tilassa?). Tiedot säilyvät kirjastossa.",
   "There is a keyword set “{name}” already": "Avainsanajoukko ”{name}” on jo olemassa",
   "There is a “{name}” at the top level already. Merge the two?": "Ylimmällä tasolla on jo ”{name}”. Yhdistetäänkö ne?",
   "Trained on: {provenance}": "Koulutettu aineistolla: {provenance}",

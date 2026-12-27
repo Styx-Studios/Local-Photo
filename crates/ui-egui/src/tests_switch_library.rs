@@ -167,6 +167,74 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The library in `dir/lib`, and its photo (`dir/files/one.png`), whose XMP sidecar waits to be written.
+fn a_sidecar_waits(dir: &std::path::Path) -> (LocalPhotoApp, u64) {
+    let (mut app, id) = crate::tests_recheck::app_with_stale_photo(dir);
+    app.run("library.xmpPreferences", json!({"autoWrite": true})).unwrap();
+    app.session.defer_sidecars = true;
+    app.run("photo.rate", json!({"ids": [id.0], "rating": 4})).unwrap();
+    app.session.defer_sidecars = false;
+    assert_eq!(app.session.unsaved_sidecars(), 1);
+    (app, id.0)
+}
+
+/// The other library passes every check and then doesn't open. The one open before is opened again, with what it had
+/// and no file of it says.
+#[test]
+fn a_switch_that_fails_gives_back_what_waited() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = temp("switch-fails");
+    let (mut app, _) = a_sidecar_waits(&dir);
+    let online = std::sync::Arc::new(AtomicBool::new(false));
+    let there = online.clone();
+    app.session.media.availability.set_probe(std::sync::Arc::new(move |_| there.load(Ordering::SeqCst)));
+    let album = app.run("album.create", json!({"name": "Prints"})).unwrap()["id"].as_u64().unwrap();
+    app.run("album.setTarget", json!({"id": album})).unwrap();
+    let damaged = dir.join("damaged");
+    std::fs::create_dir_all(&damaged).unwrap();
+    std::fs::write(damaged.join(localphoto_catalog::journal::SNAPSHOT), "not a catalog").unwrap();
+    let e = app.run("app.openLibrary", json!({"path": damaged.to_string_lossy()})).unwrap_err();
+    assert!(e.contains(localphoto_catalog::journal::SNAPSHOT) && !e.contains("reopening"), "{e}");
+    assert!(app.session.library.as_ref().unwrap().dir.ends_with("lib"), "the current library stays");
+    assert_eq!((app.session.unsaved_sidecars(), app.session.target_album.map(|a| a.0)), (1, Some(album)));
+    online.store(true, Ordering::SeqCst);
+    assert_eq!(app.session.retry_unsaved_sidecars(), 1);
+    assert!(dir.join("files/one.xmp").is_file());
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A file the window never asked about is asked about before its library closes.
+#[test]
+fn the_last_sidecars_of_a_library_are_written_before_the_next_opens() {
+    let dir = temp("switch-last-sidecars");
+    let (mut app, _) = a_sidecar_waits(&dir);
+    app.session.media.availability.run_in_background(std::sync::Arc::new(|| {}));
+    app.run("app.openLibrary", json!({"path": dir.join("next").to_string_lossy()})).unwrap();
+    assert!(dir.join("files/one.xmp").is_file());
+    assert!(app.ui.toast.is_none(), "nothing to say: {:?}", app.ui.toast);
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Their folder is offline and the library closes: said once, and not that they were written.
+#[test]
+fn sidecars_a_closed_library_could_not_write_are_told() {
+    let dir = temp("switch-unwritten-sidecars");
+    let (mut app, _) = a_sidecar_waits(&dir);
+    app.session.media.availability.set_probe(std::sync::Arc::new(|_| false));
+    let mut h = crate::headless::Headless::new(app, [1200.0, 800.0], 1.0);
+    h.step();
+    assert_eq!(h.app.ui.sidecars_waiting, 1);
+    h.app.run("app.openLibrary", json!({"path": dir.join("next").to_string_lossy()})).unwrap();
+    h.step();
+    let said = h.app.ui.toast.as_ref().map(|(text, _, _)| text.clone()).unwrap_or_default();
+    assert!(said.contains("of the library just closed"), "{said:?}");
+    assert!(!dir.join("files/one.xmp").exists());
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn recent_submenu(app: &LocalPhotoApp) -> Vec<crate::menubar::MenuNode> {
     use crate::menubar::MenuNode;
     let bar = crate::menubar::menu_bar(app);

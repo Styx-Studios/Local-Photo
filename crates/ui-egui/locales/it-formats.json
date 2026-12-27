@@ -269,6 +269,7 @@
   "Skipped {problem}": "Saltato: {problem}",
   "Updated {name}": "{name} aggiornato",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "Non è stato possibile scrivere i file XMP di alcune foto ({n}): la loro cartella è scollegata? Local Photo continua a riprovare.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "Non è stato possibile scrivere i file XMP di alcune foto ({n}) della libreria appena chiusa: la loro cartella è scollegata? La libreria ne conserva i dati.",
   "Apply to “{mask}” on Selected Photos": "Applica a “{mask}” sulle foto selezionate",
   "Update “{name}” with Current Settings": "Aggiorna “{name}” con le impostazioni attuali",
   "Slideshow exported: {what}": "Presentazione esportata: {what}",

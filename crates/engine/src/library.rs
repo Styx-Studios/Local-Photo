@@ -67,6 +67,14 @@ pub fn default_dir() -> Option<PathBuf> {
     Some(crate::host::home_dir()?.join("Pictures").join(DEFAULT_NAME))
 }
 
+/// What a library being closed leaves in the session by the numbers of its photos and albums, and in no file
+/// ([`Session::left_behind`]).
+#[derive(Debug, Default)]
+pub struct LeftBehind {
+    sidecars: std::collections::BTreeSet<PhotoId>,
+    target_album: Option<localphoto_catalog::AlbumId>,
+}
+
 pub struct Library {
     /// The library directory, or a descriptive pseudo-path when the library isn't on disk.
     pub dir: PathBuf,
@@ -748,6 +756,18 @@ impl Session {
             self.library_identity = std::sync::Arc::new(());
         }
         result
+    }
+
+    /// What opening a library forgets and [`Session::take_back`] gives back, for one that is closed to open another
+    /// and has to be opened again.
+    pub fn left_behind(&self) -> LeftBehind {
+        LeftBehind { sidecars: self.unsaved_sidecars.clone(), target_album: self.target_album }
+    }
+
+    /// The library `left` came from is open again: its XMP sidecars wait as before, and its target album is the target.
+    pub fn take_back(&mut self, mut left: LeftBehind) {
+        self.unsaved_sidecars.append(&mut left.sidecars);
+        self.target_album = left.target_album;
     }
 
     fn view_json(&self) -> Vec<u8> {

@@ -89,6 +89,7 @@
   "Showing {n} of {}": "顯示 {n}／{} 張",
   "Smart album: {}": "智慧型相簿：{}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "無法寫入 {n} 張照片的 XMP 附屬檔案（其資料夾是否離線？）。Local Photo 會持續重試。",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "無法寫入剛關閉的照片庫中 {n} 張照片的 XMP 附屬檔案（其資料夾是否離線？）。照片庫仍保留其資料。",
   "Undo {}": "復原 {}",
   "Updated “{name}”": "已更新「{name}」",
   "Version {} — a clean-room, pure-Rust photo library and raw developer.": "版本 {} — 以純 Rust 獨立實作的照片管理與 RAW 顯像程式。",

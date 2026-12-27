@@ -1371,6 +1371,10 @@ pub fn open_library(app: &mut LocalPhotoApp, p: &Value) -> Result<Value, String>
     switch_library(app, &path)
 }
 
+/// How long closing a library to open another waits for its last XMP sidecars, with the window still. (A test has all the
+/// time it needs: what it asks is whether they are waited for.)
+const LAST_SIDECARS: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 300 } else { 1 });
+
 /// Close the current library and open the one at `path`. If it can't be opened (locked by
 /// another program, unreadable, a file), the error is returned and the current library stays open:
 /// the target is checked before anything is closed, and if opening it still fails the previous
@@ -1384,11 +1388,12 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
     // What is typed in an open field is for the photos of the library being left; and so are the XMP sidecars that
     // wait, which get a last chance.
     app.save_open_fields();
-    app.session.retry_unsaved_sidecars();
+    app.session.retry_unsaved_sidecars_until(web_time::Instant::now() + LAST_SIDECARS);
     let unwritten = app.session.unsaved_sidecars();
     if unwritten > 0 {
         log::warn!("the library is closed with {unwritten} XMP sidecars to write");
     }
+    let left = app.session.left_behind();
     app.session.close_library().map_err(|e| e.to_string())?;
     let opened = app.session.open_library(&dir, false).map(|_| ()).map_err(|e| format!("{path}: {e}"));
     app.lightroom_last = None;
@@ -1399,12 +1404,24 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
     app.renderer.forget_all();
     if let Err(err) = opened {
         let Some(prev) = previous_dir else { return Err(err) };
-        return match app.session.open_library(&prev, false) {
-            Ok(_) => Err(err),
+        let reopened = app.session.open_library(&prev, false).map(|_| ());
+        return match reopened {
+            Ok(()) => {
+                app.session.take_back(left);
+                Err(err)
+            }
             Err(e) => Err(format!("{err}; reopening the previous library {} failed too: {e}", prev.display())),
         };
     }
     forget_the_last_library(app);
+    if unwritten > 0 {
+        let ctx = app.tasks.repaint.clone().unwrap_or_default();
+        let text = crate::i18n::tr_format!(
+            "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.",
+            n = unwritten
+        );
+        app.toast_for(&ctx, text, 8.0);
+    }
     if app.ui.view == crate::state::ViewMode::Reference {
         app.ui.view = crate::state::ViewMode::PhotoGrid;
     }
@@ -1441,6 +1458,8 @@ fn forget_the_last_library(app: &mut LocalPhotoApp) {
     ui.reveal_album = None;
     ui.grading_hidden = None;
     ui.selected_guide = None;
+    // (or the sidecars it waited for would be said to be written)
+    ui.sidecars_waiting = 0;
     // A stroke or a handle half way: its release would draw on the photo shown now.
     app.gesture = None;
     app.brush_live = None;

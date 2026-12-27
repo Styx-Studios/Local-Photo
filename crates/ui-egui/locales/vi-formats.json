@@ -184,6 +184,7 @@
   "Template preview: {name}": "Template preview: {name}",
   "The SAM 3 download failed: {e}": "Tải SAM 3 thất bại: {e}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.",
   "There is a keyword set “{name}” already": "Đã có bộ từ khóa «{name}»",
   "There is a “{name}” at the top level already. Merge the two?": "Đã có «{name}» ở cấp cao nhất. Gộp hai mục?",
   "Trained on: {provenance}": "Huấn luyện trên: {provenance}",

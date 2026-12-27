@@ -180,6 +180,7 @@
   "Template preview: {name}": "Förhandsgranskning av mall: {name}",
   "The SAM 3 download failed: {e}": "Hämtningen av SAM 3 misslyckades: {e}",
   "The XMP sidecars of {n} photos couldn't be written (is their folder offline?). Local Photo keeps trying.": "XMP-sidofilerna för {n} foton kunde inte skrivas (är mappen offline?). Local Photo fortsätter att försöka.",
+  "The XMP sidecars of {n} photos of the library just closed couldn't be written (is their folder offline?). The library keeps their data.": "XMP-sidofilerna för {n} foton i biblioteket som just stängdes kunde inte skrivas (är mappen offline?). Biblioteket har kvar deras data.",
   "the {n} selected photos": "de {n} markerade fotona",
   "the {} photos in view": "de {} fotona i vyn",
   "There is a keyword set “{name}” already": "Det finns redan en nyckelordsuppsättning ”{name}”",
