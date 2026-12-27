@@ -532,6 +532,30 @@ fn auto_import_watched_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two libraries watch the same folder: each imports what is in it, and coming back to one imports nothing again.
+#[test]
+fn each_library_imports_the_folder_it_watches() {
+    for copy in [false, true] {
+        let dir = temp_dir("watch-two");
+        write_png(&dir.join("watched/one.png"), 1);
+        let mut s = Session::new().with_fs();
+        let scan = |s: &mut Session| {
+            let found = (0..3).map(|_| ids(&s.execute("library.autoImportScan", &json!({})).unwrap(), "imported")).sum::<usize>();
+            (found, s.catalog.len())
+        };
+        for lib in ["a", "b"] {
+            s.open_library(dir.join(lib), false).unwrap();
+            s.execute("library.autoImport", &json!({"folder": dir.join("watched").to_string_lossy(), "copy": copy})).unwrap();
+            assert_eq!(scan(&mut s), (1, 1), "library {lib}, copy {copy}");
+        }
+        s.open_library(dir.join("a"), false).unwrap();
+        assert!(s.import_defaults.auto_folder.is_some(), "it still watches it");
+        assert_eq!(scan(&mut s), (0, 1), "back in the first, copy {copy}");
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Smart previews: with the original offline the photo still renders (and edits apply) from
 /// its proxy; without the proxy it can't be opened.
 #[test]

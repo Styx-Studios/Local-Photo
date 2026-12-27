@@ -367,7 +367,6 @@ fn the_watched_folder_of_the_last_library_is_not_listed_in_this_one() {
     h.app.run("app.openLibrary", json!({"path": dir.join("next").to_string_lossy()})).unwrap();
     // It watches the same folder, and has asked for nothing yet.
     h.app.session.import_defaults.auto_folder = folder;
-    h.app.session.auto_import_seen.clear();
     h.app.ui.auto_import_at = f64::INFINITY;
     assert!(h.step_until(T, |h| !h.app.tasks.is_running("Auto Import")));
     assert!(h.app.session.auto_import_seen.is_empty(), "{:?}", h.app.session.auto_import_seen);

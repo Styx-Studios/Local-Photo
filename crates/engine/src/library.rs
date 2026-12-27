@@ -497,6 +497,8 @@ impl Session {
         self.target_album = None;
         self.before.clear();
         self.unsaved_sidecars.clear();
+        // What was tried for one library was not for this one. (What this one has is known by its path or its content.)
+        self.auto_import_seen.clear();
         self.segmenter.library_changed();
         self.pending_log.clear();
         self.selection = Selection::default();
