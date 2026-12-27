@@ -175,6 +175,7 @@ fn a_sidecar_waits(dir: &std::path::Path) -> (LocalPhotoApp, u64) {
     app.run("photo.rate", json!({"ids": [id.0], "rating": 4})).unwrap();
     app.session.defer_sidecars = false;
     assert_eq!(app.session.unsaved_sidecars(), 1);
+    app.ui.toast = None;
     (app, id.0)
 }
 
