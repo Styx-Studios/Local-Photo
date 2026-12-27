@@ -1097,10 +1097,13 @@ fn fs_running_counter(ctx: &egui::Context) -> std::sync::Arc<std::sync::atomic::
 
 /// A file-system answer for `path` (`f(path)`), kept per `kind` and path and refreshed on a worker
 /// thread at most every `every` seconds: a folder on a sleeping NAS, a dropped share or a
-/// spinning-up drive never blocks a frame. `None` until the first answer arrives.
+/// spinning-up drive never blocks a frame. `None` until the first answer arrives, and an answer
+/// arrives between presses of the pointer ([`rows_held`]).
 pub(crate) fn fs_cached<T: Clone + Send + 'static>(ui: &egui::Ui, kind: &'static str, path: &str, every: f64, f: fn(&str) -> T) -> Option<T> {
     struct Entry<T> {
         value: Option<T>,
+        /// The worker's last answer, not shown yet.
+        found: Option<T>,
         at: Option<f64>,
         running: bool,
     }
@@ -1110,12 +1113,11 @@ pub(crate) fn fs_cached<T: Clone + Send + 'static>(ui: &egui::Ui, kind: &'static
     let cell: Cell<T> = match ui.data(|d| d.get_temp::<Cell<T>>(id)) {
         Some(c) => c,
         None => {
-            let c: Cell<T> = std::sync::Arc::new(std::sync::Mutex::new(Entry { value: None, at: None, running: false }));
+            let c: Cell<T> = std::sync::Arc::new(std::sync::Mutex::new(Entry { value: None, found: None, at: None, running: false }));
             ui.data_mut(|d| d.insert_temp(id, c.clone()));
             c
         }
     };
-    let lock = |c: &Cell<T>| c.lock().unwrap_or_else(std::sync::PoisonError::into_inner).value.clone();
     let start = {
         let mut e = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let due = !e.running && e.at.is_none_or(|at| now - at >= every || now < at);
@@ -1133,7 +1135,7 @@ pub(crate) fn fs_cached<T: Clone + Send + 'static>(ui: &egui::Ui, kind: &'static
         let work = move || {
             let v = f(&path);
             let mut e = out.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            e.value = Some(v);
+            e.found = Some(v);
             e.running = false;
             drop(e);
             // after the answer is stored: a frame that sees the count drop also sees the answer
@@ -1145,7 +1147,15 @@ pub(crate) fn fs_cached<T: Clone + Send + 'static>(ui: &egui::Ui, kind: &'static
             running.fetch_sub(1, Ordering::AcqRel);
         }
     }
-    lock(&cell)
+    let mut e = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if e.found.is_some() {
+        if rows_held(ui) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        } else {
+            e.value = e.found.take();
+        }
+    }
+    e.value.clone()
 }
 
 /// A folder on disk with a disclosure triangle: click browses it, the triangle lists its

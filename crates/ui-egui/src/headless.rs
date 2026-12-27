@@ -2287,6 +2287,35 @@ mod tests {
         assert_eq!(check(&mut h), Some(true));
     }
 
+    /// An answer that lands while the pointer is pressed is shown once it is let go, and not in that same frame: what
+    /// is dropped goes to the row that was there.
+    #[test]
+    fn a_file_system_answer_waits_for_the_pointer() {
+        let mut h = demo([800.0, 600.0]);
+        assert!(h.settle(SETTLE));
+        let button = |pressed: bool| egui::Event::PointerButton {
+            pos: egui::pos2(400.0, 300.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let check = |h: &mut Headless, events: Vec<egui::Event>| {
+            let raw = HeadlessView::raw_input(h.size, 1.0, h.time, events);
+            let mut got = None;
+            h.view.run(raw, |ui| got = crate::panels::left::fs_cached(ui, "test-held", "x", f64::INFINITY, |_| true));
+            got
+        };
+        assert_eq!(check(&mut h, vec![button(true)]), None);
+        let t0 = Instant::now();
+        while crate::panels::left::fs_cached_running(&h.view.ctx) > 0 && t0.elapsed() < SETTLE {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(crate::panels::left::fs_cached_running(&h.view.ctx), 0, "answered");
+        assert_eq!(check(&mut h, vec![]), None, "pressed");
+        assert_eq!(check(&mut h, vec![button(false)]), None, "let go");
+        assert_eq!(check(&mut h, vec![]), Some(true));
+    }
+
     /// Photo > Rename Photos…: the dialog previews and renames the selection.
     #[test]
     fn rename_dialog_renames_the_selection() {
