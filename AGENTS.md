@@ -131,8 +131,8 @@ nobody reads standard error and no program drives the app, in a message box; `gr
 - **An update** (`crates/ui-egui/src/closing.rs`, `holds_open_work`) waits while there is a task in the activity stack
   (import, export, merge, denoise, downloads; not the face scan, which goes on at the next start), XMP sidecars to write,
   an adjustment, a button held, text being typed, changes the disk refused, a dialog, a file dialog, a question or notice,
-  a slideshow, or input queued by the control channel. Tasks and sidecars that show no progress for 10 minutes stop
-  counting; everything else is on the screen for the person to end.
+  a slideshow, or input queued by the control channel. Tasks, sidecars and an adjustment that show no progress for 10
+  minutes stop counting (a program may begin an adjustment and never end it); everything else is on the screen for the person to end.
 - **After an update** the app comes back with `--memory` or with the library open then, if it was started with one. The
   control channel and the files to import do not come back (`docs/control-protocol.md`).
 - **Under the update's card**, or any modal, no key acts on the photos; the strip in the corner, of an update that

@@ -334,20 +334,20 @@ fn an_argument_nobody_expects_is_told_by_its_place() {
 fn a_value_that_cannot_be_read_is_wrong_usage() {
     let mut lines = vec![
         (&["calibrate", "--max", CHOSEN][..], "--max expects a number"),
-        (&["merge", "hdr", "--bracket", CHOSEN], "--bracket expects a number"),
-        (&["merge", "panorama", "--boundary-warp", CHOSEN], "--boundary-warp expects a number"),
-        (&["render", "a.png", "--size", CHOSEN], "--size expects a number"),
-        (&["render", "a.png", "--quality", CHOSEN], "--quality expects 1..100"),
-        (&["render", "a.png", "--opt", CHOSEN], "--opt expects key=value"),
-        (&["render", "a.png", "--set", CHOSEN], "--set expects control=value"),
-        (&["snapshot", "--size", "x"], "--size expects WxH"),
-        (&["snapshot", "--size", CHOSEN], "--size expects WxH"),
-        (&["snapshot", "--scale", CHOSEN], "--scale expects a number"),
-        (&["render"], "missing input file"),
+        (&["merge", "hdr", "--bracket", CHOSEN][..], "--bracket expects a number"),
+        (&["merge", "panorama", "--boundary-warp", CHOSEN][..], "--boundary-warp expects a number"),
+        (&["render", "a.png", "--size", CHOSEN][..], "--size expects a number"),
+        (&["render", "a.png", "--quality", CHOSEN][..], "--quality expects 1..100"),
+        (&["render", "a.png", "--opt", CHOSEN][..], "--opt expects key=value"),
+        (&["render", "a.png", "--set", CHOSEN][..], "--set expects control=value"),
+        (&["snapshot", "--size", "x"][..], "--size expects WxH"),
+        (&["snapshot", "--size", CHOSEN][..], "--size expects WxH"),
+        (&["snapshot", "--scale", CHOSEN][..], "--scale expects a number"),
+        (&["render"][..], "missing input file"),
     ];
     if cfg!(feature = "denoise") {
-        lines.push((&["denoise-serve", "--max-connections", CHOSEN], "--max-connections expects a number"));
-        lines.push((&["denoise-serve", "--run-on", CHOSEN], "--run-on expects auto, gpu or cpu"));
+        lines.push((&["denoise-serve", "--max-connections", CHOSEN][..], "--max-connections expects a number"));
+        lines.push((&["denoise-serve", "--run-on", CHOSEN][..], "--run-on expects auto, gpu or cpu"));
     }
     for (args, why) in lines {
         let (code, said) = refusal(args);

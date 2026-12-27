@@ -242,6 +242,20 @@ fn work_that_never_ends_does_not_hold_an_update_for_good() {
     assert!(!app.holds_open_work(&ctx, start + STUCK));
 }
 
+/// `develop.beginInteraction` from a program that never sends the end of it.
+#[test]
+fn an_adjustment_nobody_ends_does_not_hold_an_update_for_good() {
+    let (mut app, ctx) = (demo(), egui::Context::default());
+    let start = Instant::now();
+    select_first(&mut app);
+    app.run("develop.beginInteraction", json!({"label": "Exposure"})).unwrap();
+    assert!(app.holds_open_work(&ctx, start));
+    // Each change begins the wait again.
+    app.run("develop.set", json!({"values": {"light.exposure": 1.0}})).unwrap();
+    assert!(app.session.interaction.is_some() && app.holds_open_work(&ctx, start + STUCK));
+    assert!(!app.holds_open_work(&ctx, start + STUCK * 2));
+}
+
 #[test]
 fn an_update_waits_for_a_held_button_and_for_text_being_typed() {
     let mut app = demo();

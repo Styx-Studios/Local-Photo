@@ -937,8 +937,7 @@ fn snapshot(args: &[String]) -> Result<(), Fail> {
     if script.is_none() && output.is_none() {
         return Err(Fail::Usage("snapshot: give -o OUT.png and/or --script FILE".into()));
     }
-    localphoto_ui_egui::headless::viewport_pixels(size, scale)
-        .map_err(|e| Fail::Usage(format!("snapshot: bad --size/--scale: {e}")))?;
+    localphoto_ui_egui::headless::viewport_pixels(size, scale).map_err(|e| Fail::Usage(format!("snapshot: bad --size/--scale: {e}")))?;
     let t0 = Instant::now();
     let mut session = match &library {
         Some(dir) => {

@@ -67,7 +67,7 @@ impl LocalPhotoApp {
         let says = self.background_work();
         let working = self.closing.progress.moving(says, now);
         // A drag, a slider or a brush stroke; text in a field, which the click on the card takes the keyboard from.
-        let hands = ctx.input(|i| i.pointer.any_down()) || ctx.text_edit_focused() || self.session.interaction.is_some();
+        let hands = ctx.input(|i| i.pointer.any_down()) || ctx.text_edit_focused();
         // The status bar keeps saying that the disk refuses them.
         let unsaved = self.session.unsaved().is_some();
         working || hands || unsaved || self.is_asking() || self.ui.slideshow.is_some() || self.controlled()
@@ -99,6 +99,10 @@ impl LocalPhotoApp {
         let sidecars = self.session.unsaved_sidecars();
         if sidecars > 0 {
             let _ = write!(says, "sidecars {sidecars};");
+        }
+        // Whoever drives the app may have gone without ending the adjustment, which closing then does.
+        if let Some(adjustment) = &self.session.interaction {
+            let _ = write!(says, "{} {};", adjustment.label, self.session.catalog.revision);
         }
         says
     }
