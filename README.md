@@ -125,10 +125,14 @@ Security notes, all checkable in this repository:
 
 ## Download
 
-Windows (x64): `.msi` per-machine installer or portable `.zip`. Linux (x86_64): `.AppImage`, `.deb`,
+Windows 10 version 1709 or later, or Windows 11, 64-bit: `.msi` per-machine installer or portable `.zip`. Linux (x86_64): `.AppImage`, `.deb`,
 `.rpm` or `.tar.gz`, and Arch Linux gets a `.pkg.tar.zst` built from the same tarball. All in
 [Releases](https://github.com/Styx-Studios/Local-Photo/releases). macOS and FreeBSD have packaging
 scripts in the repository, but no published build.
+
+No particular graphics card is needed. On Windows the window is drawn with Direct3D 12, on the processor (which is
+slower) where the card has no driver for it, and through Vulkan or OpenGL where that fails too. If none of them can
+open the window, a message says so and what to try, and `graphics.log`, beside the app's log, says what was tried.
 
 Each release has a `SHA256SUMS.txt` with the SHA-256 of every file. To check a download, compare
 its hash with the file's line there (`sha256sum <file>` on Linux, `Get-FileHash <file>` in

@@ -24,6 +24,8 @@ looks in batch and export. What is below is the path to "ready for real work".
 - **Remove, Heal and Enhance.** Leaner than Lightroom's.
 - **Output modules.** Map, book, publish and tethering do not exist. Slideshow does; print makes PDF
   contact sheets and does not send to a printer.
+- **Window on old cards.** A Windows card with OpenGL and no Direct3D 12 driver is not used: the window is
+  drawn on the processor. Trying its OpenGL first needs the suite's probe in another process (`AGENTS.md`).
 - **Video.** It does not import or edit video.
 - **Localization.** Complete English. The other catalogs (`crates/ui-egui/locales`) are partial.
   Hindi, Arabic and Korean do not have letter shapes resolved (shaping/RTL, Hangul face).

@@ -76,8 +76,8 @@ file), never the token. The file is removed when the app closes. It stays when t
 session ends under it; the next run on that port replaces it.
 
 `--control-token` without a control port is an error. So is an option the app doesn't know: it stops before
-anything opens, naming the option without its value, which may be a mistyped token. A file whose name starts
-with `--` is given as `./--name`. `--control-token-file` belongs to `localphoto-cli`, not to the app. An argument that isn't valid Unicode text, a file
+anything opens, with exit code 2, naming the option without its value, which may be a mistyped token. `--` ends the
+options: what follows it is files, whatever their names. `--control-token-file` belongs to `localphoto-cli`, not to the app. An argument that isn't valid Unicode text, a file
 name included, also stops the app; it says which argument by its position.
 
 A generated token lasts as long as the process that wrote it, so a client that keeps it must read the file
@@ -85,8 +85,8 @@ again when the app has started again:
 
 - After a graphics failure at startup the app starts itself again with the same arguments, and with the
   variable. A chosen token stays; a generated one is new.
-- After an update installs itself the app starts without the arguments it had: `--control` and
-  `--control-token` are gone, and so is the token in `LOCALPHOTO_CONTROL_TOKEN`, which the app took out of its
+- After an update installs itself the app comes back to the library it had open, or to a `--memory` session, but
+  `--control` and `--control-token` are gone, and so is the token in `LOCALPHOTO_CONTROL_TOKEN`, which the app took out of its
   environment. The channel comes back only where the new process still has `LOCALPHOTO_CONTROL_PORT`, with a
   generated token. Start the app yourself after an update to have the channel as it was.
 

@@ -53,6 +53,11 @@ here is a mirror). Never edit `libs/craft-libs/crates/update` by hand.
 - `crates/ui-egui/src/render.rs` (`request_needed`): a new `clippy::needless_bool` from stable 1.100
   rejected the upstream's `if … { return false; } true`. The condition was negated (the lint's own
   suggestion), with no behavior change — a minimal local divergence until the upstream catches up.
+- What reaches the user's computer (folders, devices, updater) is off until `main` connects it (`crates/engine/src/host.rs`,
+  `ui-egui/src/updates_ui.rs`), and tests write in `localphoto_testkit::scratch`: an upstream test taken in with
+  `std::env::temp_dir()` or a real folder is converted.
+- `apps/localphoto/src/main.rs` (OpenGL probe, exit codes, refusals and failures in `startup_failure.rs`, session end) and
+  `ui-egui/src/closing.rs` have no upstream counterpart.
 - `.github/`, README and AGENTS/CLAUDE rewritten for the suite.
 
 ## Sync log

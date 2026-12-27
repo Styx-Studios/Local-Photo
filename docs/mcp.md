@@ -34,8 +34,8 @@ The two flags need `--connect`: a headless session has no control channel. `mcp 
 app is not running yet and connects on the first call; the app's file is read again on every connection, so an
 app that restarts with a new generated token is found again. An address that isn't loopback, a token that is
 refused or can't be used, and another program that answers at the port end it at once, with the reason on
-stderr. A program at the port that accepts the connection and says nothing delays the start: the server begins to
-serve only after 30 seconds, the time an app has to answer the token.
+stderr. A program at the port that accepts the connection and says nothing delays the start by 3 seconds; each
+call then waits up to 30 for it to answer the token.
 `run --connect` needs the app running.
 
 ## File confinement

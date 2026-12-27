@@ -75,21 +75,76 @@ steps; `commands --search TEXT` filters the catalogue.
 The first line of every connection to `127.0.0.1:PORT` (`localphoto --control PORT`) is
 `{"id":0,"method":"auth","params":{"token":"…"}}`, with the token of the file the app names in its log
 (`docs/control-protocol.md`, Authentication); `localphoto-cli … --connect` does it by itself. A taken port, an unusable
-token and an unknown `--…` option stop the app before its window. In the code:
-- `LOCALPHOTO_CONTROL_TOKEN` leaves the environment in the first statement of each `main`. That covers the programs the
+token and an unknown option stop either program with exit code 2, the app before its window; an option is named without
+its value, which may be a mistyped token (`control_args::unknown_option`). In the code:
+- `LOCALPHOTO_CONTROL_TOKEN` leaves the environment before anything else of each `main` but, in the app, the answer to
+  the OpenGL probe. That covers the programs the
   library crates start (`engine`, `gpu`, `ui-egui`); the ones `apps/localphoto` starts also go through
   `control_server::command`, which removes the variable again.
 - The token file goes when `main` drops the channel (`control_server::Control`). Code that ends the process elsewhere
   while the window runs closes it first (`control_server::Handle`). Nothing in the app crate uses `eprintln!` once the
   channel is open: it panics on a closed standard error; use `log`.
-- A connection is served from the stream the gate accepted, never from a `try_clone` of it
-  (`control_server::serve_connection`): on Windows a copy is inheritable, and a program the app opens would hold the
-  connection after the app closes.
+- A connection is served through the `ControlStream` the gate hands over (`control_server::serve_connection`), never a
+  copy of its socket: on Windows a copy is inheritable, and a program the app opens would hold the connection after the
+  app closes.
 - Both binaries read `args_os`: `std::env::args` panics on an argument that isn't text, printing what may be a token.
-- Tests keep every token in a `TestTokenDir`, and run the window binary only where it stops before the window.
+- Tests keep every token in a `TestTokenDir`, and run the window binary only where it stops before the window
+  (`app()` in `apps/localphoto/tests/it/control_channel.rs`; the CLI's is `program()` in its `tests/it/main.rs`).
 
 **Debt**: the flags
 `--automation-read-root`/`--automation-write-root` do not exist in this app yet. Docs: `docs/mcp.md`.
+
+## Tests never reach the user's computer
+`cargo test` must not read, write or show anything of the person at the keyboard.
+- What does (the updater, the settings, model and pictures folders, the cards) is born off, and only the two `main`s turn
+  it on: `localphoto_engine::host::connect` and, in the app, `LocalPhotoApp::connect_updater`. A new service that reaches
+  the computer goes the same way, and into `crates/ui-egui/src/system_tests.rs`, which reads the sources and fails when
+  a test could reach one.
+- A test's files go in `localphoto_testkit::scratch(name)`: a folder of its own on every call, removed at the end.
+
+## Starting the window: ours, with the suite's OpenGL probe
+`main` answers the OpenGL probe (`craft_platform::graphics::answer_opengl_probe`) as its first statement: the probe is
+this program started again, and it must do nothing else.
+
+The other Local apps open the window with `craft_platform::graphics::Launch`. Here `window_gpu.rs` does it, on purpose,
+because `Launch` would lose: a probe that builds egui's own pipeline on each adapter, since there are drivers that list,
+open a device and fail there; the renderer that failed or crashed being left out at the next start; the app starting
+itself again with the next renderer, channel included, when the window fails after the probe; Vulkan; and
+`LOCALPHOTO_GPU_BACKEND`. HDR is no reason: `hdr_display.rs` only reports SDR today.
+
+OpenGL is the last of the chain and is loaded in the app itself, without the probe's other process, which has no public
+call for an app with its own start: ask for one in `local-libs` instead of copying it. Two things stand in for it: the
+renderer is marked before its driver is touched, so a crash there leaves it out next time; and the processor
+(Direct3D 12's WARP) comes first, which also means that a card with OpenGL and no Direct3D 12 is not used.
+
+No failure to start ends in silence. `startup_failure.rs` says it on standard error and in the log and, on Windows, where
+nobody reads standard error and no program drives the app, in a message box; `graphics.log` says what was tried.
+`--control` or `--control-token` on the command line and `LOCALPHOTO_NO_PREFS` count as a program, a port from
+`LOCALPHOTO_CONTROL_PORT` alone doesn't.
+
+## What closing keeps
+- **An update** (`crates/ui-egui/src/closing.rs`, `holds_open_work`) waits while there is a task in the activity stack
+  (import, export, merge, denoise, downloads; not the face scan, which goes on at the next start), XMP sidecars to write,
+  an adjustment, a button held, text being typed, changes the disk refused, a dialog, a file dialog, a question or notice,
+  a slideshow, or input queued by the control channel. Tasks and sidecars that show no progress for 10 minutes stop
+  counting; everything else is on the screen for the person to end.
+- **After an update** the app comes back with `--memory` or with the library open then, if it was started with one. The
+  control channel and the files to import do not come back (`docs/control-protocol.md`).
+- **Under the update's card**, or any modal, no key acts on the photos. A question of the app sends the card away first
+  (`updates_ui::step_aside`), and no card comes up over one: it waits for the answer (`updates_ui::tick`).
+- **Closing the window** saves the text of an open Info, mask name or import settings field, asks about tasks and about
+  changes the disk refused, and loses a face name or a keyword typed without Return and what is in a dialog.
+- **The end of the Windows session** (`App::on_session_end`) saves those same fields, ends the adjustment being dragged as
+  an undo step, writes the queued changes, the view and the preferences with the window's place, and last, if it took
+  less than 1.5 s, the XMP sidecars. It asks nothing, and does it at each of the two notices (Windows gives about 5 s in
+  all). It loses what closing loses, tasks under way, a brush stroke or a drag on the photo not let go, and the sidecars
+  not written: the catalog has their data, but they are only written at the next edit or by Save Metadata.
+
+## Text fields
+The text belongs to the item where the edit began, never to what is shown or selected when the field is left
+(`tests_field_owner.rs`). Undo starts afresh by itself in a field that gains the focus with another text; one that keeps
+the focus while its item changes calls `TextEditState::clear_undoer`, and a button that writes into a field calls
+`TextEditState::record_edit`.
 
 ## Build
 ```
