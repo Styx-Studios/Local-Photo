@@ -435,7 +435,7 @@ fn the_keys_go_on_working_with_the_strip_of_an_update_on_the_screen() {
     let mut h = Headless::new(app, [1300.0, 1000.0], 1.0);
     assert!(h.step_until(Duration::from_secs(30), card), "no strip");
     assert!(h.settle(SETTLE));
-    assert!(card(&h) && h.ctx.memory(|m| m.top_modal_layer()).is_none(), "the strip, and not the card");
+    assert!(card(&h) && h.view.ctx.memory(|m| m.top_modal_layer()).is_none(), "the strip, and not the card");
     let rating = |h: &Headless| h.app.session.catalog.photo(id).unwrap().rating;
     press(&mut h, Key::Num5, Some("5"));
     assert_eq!(rating(&h), 5);
