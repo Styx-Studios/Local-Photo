@@ -71,7 +71,7 @@ pub fn default_dir() -> Option<PathBuf> {
 /// ([`Session::left_behind`]).
 #[derive(Debug, Default)]
 pub struct LeftBehind {
-    sidecars: std::collections::BTreeSet<PhotoId>,
+    sidecars: std::collections::BTreeSet<localphoto_catalog::PhotoId>,
     target_album: Option<localphoto_catalog::AlbumId>,
 }
 
