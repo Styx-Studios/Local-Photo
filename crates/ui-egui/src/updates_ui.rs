@@ -75,6 +75,20 @@ impl LocalPhotoApp {
         self.ui.settings.check_updates_at_startup = true;
         self.updates_rt.updater = Some(updater_for_test().with_source(source));
     }
+
+    /// Test only: another window of the app accepted the update, which waits for that window to close: here the
+    /// check at start puts the strip in the corner. The other window is there while the file is kept.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn update_waits_elsewhere_for_test(&mut self) -> std::fs::File {
+        let paths = craft_update::Paths::under(&localphoto_testkit::scratch("updates-strip"));
+        let other_window = craft_update::self_update::hold_window_lock(&paths).unwrap();
+        // What the other window's updater writes: until when (seconds since 1970) its update waits.
+        std::fs::write(paths.cache.join("update-pending.txt"), format!("{}\n", i64::MAX)).unwrap();
+        self.find_update_for_test();
+        self.updates_rt.updater = self.updates_rt.updater.take().map(|updater| updater.with_paths(paths));
+        other_window
+    }
 }
 
 /// Test only: an updater whose files are all in a folder of the test's own.
@@ -95,8 +109,9 @@ fn release_for_test(name: &str) -> craft_update::Release {
     }
 }
 
-/// The update prompt owns the keyboard while it is open: shortcuts must not reach the library behind it.
-pub(crate) fn blocks_input(app: &LocalPhotoApp) -> bool {
+/// Test only: whether the updater has its card, or its strip in the corner, on the screen.
+#[cfg(test)]
+pub(crate) fn prompt_open(app: &LocalPhotoApp) -> bool {
     app.updates_rt.updater.as_ref().is_some_and(Updater::prompt_open)
 }
 
@@ -253,8 +268,8 @@ mod tests {
             show(&mut app, ui.ctx());
         });
         output.textures_delta.clear();
-        assert!(blocks_input(&app));
+        assert!(prompt_open(&app));
         step_aside(&mut app);
-        assert!(!blocks_input(&app));
+        assert!(!prompt_open(&app));
     }
 }

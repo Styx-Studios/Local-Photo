@@ -130,7 +130,8 @@ nobody reads standard error and no program drives the app, in a message box; `gr
   counting; everything else is on the screen for the person to end.
 - **After an update** the app comes back with `--memory` or with the library open then, if it was started with one. The
   control channel and the files to import do not come back (`docs/control-protocol.md`).
-- **Under the update's card**, or any modal, no key acts on the photos. A question of the app sends the card away first
+- **Under the update's card**, or any modal, no key acts on the photos; the strip in the corner, of an update that
+  downloads or waits, is no modal and stops none. A question of the app sends the card away first
   (`updates_ui::step_aside`), and no card comes up over one: it waits for the answer (`updates_ui::tick`).
 - **Closing the window** saves the text of an open Info, mask name or import settings field, asks about tasks and about
   changes the disk refused, and loses a face name or a keyword typed without Return and what is in a dialog.

@@ -2139,7 +2139,9 @@ impl LocalPhotoApp {
         // Recent-library checks and launch-list keys read focus/time/keys: they belong to the UI
         // phase, not the hidden-capable `logic` tick (plan §4.5 / migration input contract).
         panels::library_problem::logic(self, ctx);
-        if self.fonts_ready && !updates_ui::blocks_input(self) {
+        // The card of an update needs no guard here: it is a modal, and the updater keeps its keys. The strip of one
+        // that downloads or waits is not, and the keys go on being the photos'.
+        if self.fonts_ready {
             shortcuts::handle(self, ctx);
         }
     }

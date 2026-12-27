@@ -40,7 +40,7 @@ fn frames(h: &mut Headless, n: usize) {
 }
 
 fn card(h: &Headless) -> bool {
-    updates_ui::blocks_input(&h.app)
+    updates_ui::prompt_open(&h.app)
 }
 
 /// The library of `store`, as one start of the app opens it.
@@ -281,10 +281,10 @@ fn a_close_that_asks_first_takes_the_offer_off_the_screen() {
     let mut app = demo();
     app.offer_update_for_test("Local Photo 99.0.0");
     assert!(crate::panels::notices::may_close(&mut app));
-    assert!(updates_ui::blocks_input(&app), "nothing was asked");
+    assert!(updates_ui::prompt_open(&app), "nothing was asked");
     let _import = app.session.activity.start("import", "Importing", Cancel::Yes);
     assert!(!crate::panels::notices::may_close(&mut app));
-    assert!(app.quit_prompt.is_some() && !updates_ui::blocks_input(&app), "the question would be under the card");
+    assert!(app.quit_prompt.is_some() && !updates_ui::prompt_open(&app), "the question would be under the card");
 }
 
 /// What the check at start finds waits for the question on the screen, and is not lost.
@@ -383,6 +383,28 @@ fn no_key_reaches_the_photos_under_the_card() {
         }
     }
     assert!(idle.is_empty(), "without the card these do nothing either: {idle:?}");
+}
+
+/// The strip in the corner is no question: an update may download, or wait, for as long as the person works.
+#[test]
+fn the_keys_go_on_working_with_the_strip_of_an_update_on_the_screen() {
+    let mut app = demo();
+    let id = select_first(&mut app);
+    app.run("photo.rate", json!({"rating": 3})).unwrap();
+    app.ui.view = ViewMode::PhotoGrid;
+    let _other_window = app.update_waits_elsewhere_for_test();
+    let mut h = Headless::new(app, [1300.0, 1000.0], 1.0);
+    assert!(h.step_until(Duration::from_secs(30), card), "no strip");
+    assert!(h.settle(SETTLE));
+    assert!(card(&h) && h.ctx.memory(|m| m.top_modal_layer()).is_none(), "the strip, and not the card");
+    let rating = |h: &Headless| h.app.session.catalog.photo(id).unwrap().rating;
+    press(&mut h, Key::Num5, Some("5"));
+    assert_eq!(rating(&h), 5);
+    // The card is another matter.
+    h.app.offer_update_for_test("Local Photo 99.0.0");
+    frames(&mut h, 3);
+    press(&mut h, Key::Num1, Some("1"));
+    assert_eq!(rating(&h), 5, "under the card");
 }
 
 /// Another modal, drawn by code that knows nothing of the app's own list of them.
