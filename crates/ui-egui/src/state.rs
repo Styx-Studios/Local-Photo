@@ -1127,12 +1127,13 @@ impl Dialog {
         Dialog::CreatePreset { name: String::new(), group: "User Presets".into(), groups: default_preset_groups() }
     }
 
-    /// Whether it is about photos or albums of the open library that it knows by their numbers, or has counted: in
+    /// Whether it is about photos, albums, keywords or folders of the open library that it knows or has counted: in
     /// another library its OK would act on others. (Moving photos, the import review and the Lightroom import carry
     /// their library, and say it themselves.)
     pub(crate) fn names_items(&self) -> bool {
         match self {
             Dialog::RenameAlbum { .. } | Dialog::Merge { .. } | Dialog::ConfirmDelete { .. } => true,
+            Dialog::DeleteKeyword { .. } | Dialog::RemoveFolder { .. } | Dialog::SynchronizeFolder { .. } => true,
             Dialog::NewAlbum { parent, .. } | Dialog::NewSmartAlbum { parent, .. } => parent.is_some(),
             Dialog::SmartRules { id, parent, .. } => id.is_some() || parent.is_some(),
             Dialog::TextPrompt { params, .. } => params.as_object().is_some_and(|p| !p.is_empty()),

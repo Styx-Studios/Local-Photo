@@ -159,9 +159,29 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
     assert!(app.ui.renaming_mask.is_none() && app.ui.name_edit.is_none() && app.ui.person_from.is_none());
     assert!(app.ui.dismissed_faces.is_empty() && app.ui.unnamed_selected.is_empty() && app.ui.external_edits.is_empty());
     assert!(app.ui.dialog.is_none() && app.gesture.is_none());
+    let first = dir.join("first").to_string_lossy().into_owned();
+    let counted = [
+        Dialog::DeleteKeyword { keyword: "Harbour".into(), count: 3 },
+        Dialog::RemoveFolder { path: "photos".into(), name: "photos".into(), count: 3, disk: false },
+        Dialog::SynchronizeFolder {
+            path: "photos".into(),
+            name: "photos".into(),
+            disk: false,
+            counts: None,
+            import_new: true,
+            relink_moved: true,
+            remove_missing: true,
+            read_metadata: false,
+        },
+    ];
+    for (dialog, next) in counted.into_iter().zip([&first, &second, &first]) {
+        app.ui.dialog = Some(dialog);
+        app.run("app.openLibrary", json!({"path": next})).unwrap();
+        assert_eq!(app.ui.dialog, None);
+    }
     // A dialog that names nothing of the library stays.
     app.ui.dialog = Some(Dialog::About);
-    app.run("app.openLibrary", json!({"path": dir.join("first").to_string_lossy()})).unwrap();
+    app.run("app.openLibrary", json!({"path": second})).unwrap();
     assert_eq!(app.ui.dialog, Some(Dialog::About));
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
