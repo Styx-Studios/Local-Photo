@@ -80,6 +80,45 @@ pub fn by_sha256(sha256: &str) -> Option<DenoiserManifest> {
     all().into_iter().map(|k| k.manifest).find(|m| m.sha256.as_deref() == Some(sha256))
 }
 
+/// A file held by one of Local Photo's own releases: the release's tag and the asset's name, with what it is checked
+/// against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Asset {
+    pub release: &'static str,
+    pub file: &'static str,
+    pub size_bytes: u64,
+    pub sha256: &'static str,
+}
+
+impl Known {
+    /// How to download this model, if Local Photo offers to. `releases` is the address Local Photo's release assets
+    /// live under (`localphoto_fetch::assets::RELEASES`): the file is at `<releases>/<release tag>/<asset name>`.
+    pub fn download(&self, releases: &str) -> Option<Download> {
+        let a = self.asset?;
+        Some(Download {
+            id: self.manifest.id.clone(),
+            url: format!("{releases}/{}/{}", a.release, a.file),
+            file_name: a.file.into(),
+            size_bytes: a.size_bytes,
+            sha256: a.sha256.into(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Download {
+    pub id: String,
+    pub url: String,
+    /// The name the file is kept under while it waits for the user to accept its terms.
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+}
+
+pub fn host(url: &str) -> &str {
+    url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or("")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,43 +158,4 @@ mod tests {
             if cfg!(feature = "rawnind-model") { Some("rawnind-bayer".into()) } else { None }
         );
     }
-}
-
-/// A file held by one of Local Photo's own releases: the release's tag and the asset's name, with what it is checked
-/// against.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Asset {
-    pub release: &'static str,
-    pub file: &'static str,
-    pub size_bytes: u64,
-    pub sha256: &'static str,
-}
-
-impl Known {
-    /// How to download this model, if Local Photo offers to. `releases` is the address Local Photo's release assets
-    /// live under (`localphoto_fetch::assets::RELEASES`): the file is at `<releases>/<release tag>/<asset name>`.
-    pub fn download(&self, releases: &str) -> Option<Download> {
-        let a = self.asset?;
-        Some(Download {
-            id: self.manifest.id.clone(),
-            url: format!("{releases}/{}/{}", a.release, a.file),
-            file_name: a.file.into(),
-            size_bytes: a.size_bytes,
-            sha256: a.sha256.into(),
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Download {
-    pub id: String,
-    pub url: String,
-    /// The name the file is kept under while it waits for the user to accept its terms.
-    pub file_name: String,
-    pub size_bytes: u64,
-    pub sha256: String,
-}
-
-pub fn host(url: &str) -> &str {
-    url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or("")
 }
