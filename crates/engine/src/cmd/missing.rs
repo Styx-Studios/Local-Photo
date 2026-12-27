@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_file_hash_is_the_import_hash_and_a_missing_file_has_none() {
-        let dir = Scratch(std::env::temp_dir().join(format!("lc-file-hash-{}", std::process::id())));
+        let dir = Scratch(localphoto_testkit::scratch("lc-file-hash"));
         let _ = std::fs::remove_dir_all(&dir.0);
         std::fs::create_dir_all(&dir.0).unwrap();
         let f = dir.0.join("a.bin");

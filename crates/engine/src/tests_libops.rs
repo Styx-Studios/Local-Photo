@@ -34,7 +34,7 @@ fn date_groups_follow_sort_and_grouping() {
 }
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-libops-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-libops-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -321,7 +321,7 @@ fn import_review_preview_and_options() {
 #[test]
 fn label_sets_and_xmp_label_names() {
     use localphoto_catalog::ColorLabel;
-    let dir = std::env::temp_dir().join(format!("lc-labelsets-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-labelsets");
     let _ = std::fs::remove_dir_all(&dir);
     let mut s = Session::new();
     s.open_library(&dir, true).unwrap();

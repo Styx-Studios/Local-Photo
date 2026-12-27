@@ -251,7 +251,7 @@ mod tests {
     use localphoto_codecs::print::print_adjust;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lc-print-color-{}-{name}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("lc-print-color-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

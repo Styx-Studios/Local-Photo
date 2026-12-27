@@ -1193,7 +1193,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn same_file_spellings_are_symmetric_on_windows() {
-        let dir = std::env::temp_dir().join(format!("lc-same-file-spelling-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-same-file-spelling");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (real, alias, other) = (dir.join("Trip.xmp"), dir.join("Trip.XMP"), dir.join("other.xmp"));
@@ -1209,7 +1209,7 @@ pub(crate) mod tests {
     /// chunks, a difference in the last chunk, different lengths, a missing file.
     #[test]
     fn same_contents_compares_in_chunks() {
-        let dir = std::env::temp_dir().join(format!("lc-same-contents-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-same-contents");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let big: Vec<u8> = (0..(2usize << 20) + 123).map(|i| (i % 251) as u8).collect();
@@ -1648,7 +1648,7 @@ pub(crate) mod tests {
     /// Issue #95 on the real disk, whichever kind of volume the temp folder is on.
     #[test]
     fn case_only_rename_on_disk() {
-        let dir = std::env::temp_dir().join(format!("lc-rename-case-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-rename-case");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (upper, lower) = (dir.join("IMG_1.JPG"), dir.join("img_1.JPG"));

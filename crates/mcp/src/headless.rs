@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn folder_discovery_matches_engine_extensions() {
-        let dir = std::env::temp_dir().join(format!("lc-mcp-discovery-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-mcp-discovery");
         let _ = std::fs::remove_dir_all(&dir);
         let nested = dir.join("trip").join("day2");
         std::fs::create_dir_all(&nested).unwrap();
@@ -230,7 +230,7 @@ mod tests {
         let dir = localphoto_engine::config::default_sam3_dir();
         assert_eq!(Headless::default().session.segmenter.dir, dir);
         assert_eq!(Headless::demo().session.segmenter.dir, dir);
-        let dir = std::env::temp_dir().join("lc-mcp-sam3-dir");
+        let dir = localphoto_testkit::scratch("lc-mcp-sam3-dir");
         let mut session = Session::new();
         session.segmenter.dir = Some(dir.clone());
         let mut h = Headless::new(session);
@@ -241,7 +241,7 @@ mod tests {
     /// `--import <folder>` picks up every extension `library.import` takes, HEIC included (issue #1080).
     #[test]
     fn expand_paths_takes_the_engine_extensions() {
-        let dir = std::env::temp_dir().join(format!("lc-mcp-expand-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-mcp-expand");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for e in localphoto_engine::import::EXTENSIONS {
@@ -270,7 +270,7 @@ mod tests {
     /// `app.export` without `ids` exports the selection (as the desktop app does), else the active photo.
     #[test]
     fn export_follows_the_selection() {
-        let dir = std::env::temp_dir().join(format!("lc-mcp-export-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-mcp-export");
         let _ = std::fs::remove_dir_all(&dir);
         let mut h = Headless::demo();
         let ids: Vec<u64> = h.session.visible_cloned().iter().take(3).map(|p| p.0).collect();
@@ -291,7 +291,7 @@ mod tests {
     /// The export file-name template takes the Rename Photos tokens.
     #[test]
     fn export_naming_tokens() {
-        let dir = std::env::temp_dir().join(format!("lc-mcp-export-naming-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-mcp-export-naming");
         let _ = std::fs::remove_dir_all(&dir);
         let mut h = Headless::demo();
         let ids: Vec<u64> = h.session.visible_cloned().iter().take(2).map(|p| p.0).collect();

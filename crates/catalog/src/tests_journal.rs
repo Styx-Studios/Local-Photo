@@ -264,7 +264,7 @@ fn push_history_is_bounded_and_invertible() {
 
 #[test]
 fn fs_store_roundtrip() {
-    let dir = std::env::temp_dir().join(format!("lc-journal-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-journal");
     let _ = std::fs::remove_dir_all(&dir);
     let (mut j, mut c, r) = Journal::open(Box::new(FsStore::open(&dir).unwrap())).unwrap();
     assert!(r.created);
@@ -303,7 +303,7 @@ fn streamed_snapshot_keeps_the_on_disk_format() {
     assert_eq!(String::from_utf8(m.get(SNAPSHOT).unwrap()).unwrap(), legacy);
     assert_eq!(j.stats().last_snapshot.bytes, legacy.len() as u64);
 
-    let dir = std::env::temp_dir().join(format!("lc-journal-stream-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-journal-stream");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // an old-style snapshot (written by a build before streaming) loads, and is rewritten the same
@@ -320,7 +320,7 @@ fn streamed_snapshot_keeps_the_on_disk_format() {
 /// place and removes its temp file.
 #[test]
 fn failed_streamed_write_keeps_the_old_file() {
-    let dir = std::env::temp_dir().join(format!("lc-journal-streamfail-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-journal-streamfail");
     let _ = std::fs::remove_dir_all(&dir);
     let mut s = FsStore::open(&dir).unwrap();
     s.write_atomic(SNAPSHOT, b"old").unwrap();

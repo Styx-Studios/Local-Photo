@@ -36,7 +36,12 @@ enum Platform {
 /// Local Photo's settings folder. A nonempty `$LOCALPHOTO_CONFIG_DIR` overrides portable mode and the
 /// platform default. The override is the complete directory; no application-name suffix is appended. An
 /// explicitly empty value disables the settings directory instead of falling back to a personal profile.
+///
+/// Without the override, `None` in a process that is not the app or its command line ([`crate::host`]).
 pub fn config_dir() -> Option<PathBuf> {
+    if !crate::host::connected() && std::env::var_os("LOCALPHOTO_CONFIG_DIR").is_none() {
+        return None;
+    }
     let platform = if cfg!(target_os = "macos") {
         Platform::Mac
     } else if cfg!(windows) {
@@ -173,7 +178,7 @@ mod config_tests {
     }
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lc-config-{tag}-{}", std::process::id()));
+        let d = localphoto_testkit::scratch(&format!("lc-config-{tag}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

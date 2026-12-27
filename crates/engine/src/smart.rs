@@ -504,7 +504,7 @@ mod tests {
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lc-smart-{tag}-{}", std::process::id()));
+        let d = localphoto_testkit::scratch(&format!("lc-smart-{tag}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

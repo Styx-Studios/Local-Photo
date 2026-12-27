@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::Session;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-slide-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-slide-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

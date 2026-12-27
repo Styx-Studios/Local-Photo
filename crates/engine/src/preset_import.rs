@@ -811,7 +811,7 @@ text]], z = ZSTR "loc" }"#,
 
     #[test]
     fn import_command_reads_folders_bundles_and_applies() {
-        let dir = std::env::temp_dir().join(format!("lc-preset-import-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-preset-import");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Looks/Film")).unwrap();
         std::fs::write(dir.join("Looks/Film/Warm Fade.lrtemplate"), TEMPLATE).unwrap();

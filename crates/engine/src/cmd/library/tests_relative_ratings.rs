@@ -73,7 +73,7 @@ fn bounds_active_fallback_explicit_targets_and_errors_preserve_history() {
 fn relative_ratings_and_history_use_auto_write() {
     let mut s = session().unwrap();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("lc-relative-ratings-{}-{stamp}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-relative-ratings-{stamp}"));
     std::fs::create_dir_all(&dir).unwrap();
     // Metadata-only fixtures: no import, image decoding or model/service dependency.
     for id in 1..=4 {

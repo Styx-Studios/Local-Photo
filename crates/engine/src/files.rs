@@ -1562,7 +1562,7 @@ pub(crate) mod tests {
     /// in Lightroom, instead of grouping under "Unknown Date"; a dated one keeps its capture time.
     #[test]
     fn undated_files_take_the_file_date() {
-        let dir = std::env::temp_dir().join(format!("localphoto-undated-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-undated");
         std::fs::create_dir_all(&dir).unwrap();
         let rgb = vec![128u8; 16 * 16 * 3];
         let img = EncodeImage::new(16, 16, 3, Samples::U8(&rgb));
@@ -2349,7 +2349,7 @@ pub(crate) mod tests {
         let (full, _) = load_vec(bytes.clone(), 512).unwrap();
         assert!(g(&copy) > 4.0 * g(&full), "the fixture's copy is much brighter: {} vs {}", g(&copy), g(&full));
 
-        let dir = std::env::temp_dir().join(format!("lc-reduced-export-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-reduced-export");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("merge-pano.dng");
         std::fs::write(&path, &bytes).unwrap();
@@ -2559,7 +2559,7 @@ pub(crate) mod tests {
     #[test]
     fn unsupported_raw_imports_as_preview_only_and_survives_reopen() {
         use serde_json::json;
-        let dir = std::env::temp_dir().join(format!("lc-preview-only-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-preview-only");
         let _ = std::fs::remove_dir_all(&dir);
         let (lib, files) = (dir.join("lib"), dir.join("files"));
         std::fs::create_dir_all(&files).unwrap();
@@ -2771,7 +2771,7 @@ pub(crate) mod tests {
     #[test]
     fn quick_jobs_show_embedded_previews_then_cached_renders() {
         use crate::media::QuickSource;
-        let dir = std::env::temp_dir().join(format!("lc-quick-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-quick");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.cr3");
         std::fs::write(&path, cr3_with_preview(96, 64)).unwrap();
@@ -2810,7 +2810,7 @@ pub(crate) mod tests {
     #[test]
     fn a_quick_thumbnail_without_an_embedded_preview_renders_the_raw() {
         use crate::media::QuickSource;
-        let dir = std::env::temp_dir().join(format!("lc-quick-none-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-quick-none");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.cr3");
         std::fs::write(&path, cr3_with_preview(96, 64)).unwrap();
@@ -2854,7 +2854,7 @@ pub(crate) mod tests {
     /// Corrections" on and still counts as unedited; another body's tables aren't read, so its correction is off.
     #[test]
     fn arw_with_lens_data_imports_with_profile_corrections_on() {
-        let dir = std::env::temp_dir().join(format!("lc-arw-lens-default-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-arw-lens-default");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = crate::Session::new().with_fs();
@@ -2894,7 +2894,7 @@ pub(crate) mod tests {
     #[test]
     fn existing_photo_settings_are_not_rewritten() {
         use localphoto_catalog::{Op, PhotoId};
-        let dir = std::env::temp_dir().join(format!("lc-arw-lens-existing-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-arw-lens-existing");
         let _ = std::fs::remove_dir_all(&dir);
         let (lib, files) = (dir.join("lib"), dir.join("files"));
         std::fs::create_dir_all(&files).unwrap();

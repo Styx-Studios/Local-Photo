@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn only_file_types_localphoto_reads_are_handed_over() {
-        let dir = std::env::temp_dir().join(format!("lc-openable-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-openable");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for good in ["DSC_1.NEF", "a.jpg", "copy-Edit.tif", "copy-Edit.psd"] {
@@ -88,7 +88,7 @@ mod tests {
     /// A relative path is made absolute: the opener runs with its own working directory.
     #[test]
     fn the_path_handed_over_is_absolute() {
-        let dir = std::env::temp_dir().join(format!("lc-openable-abs-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-openable-abs");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = write(&dir, "a.jpg");
@@ -104,7 +104,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_to_a_program_is_refused() {
-        let dir = std::env::temp_dir().join(format!("lc-openable-link-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-openable-link");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let target = write(&dir, "payload.command");

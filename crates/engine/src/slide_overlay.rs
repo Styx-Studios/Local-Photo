@@ -1171,7 +1171,7 @@ mod tests {
 
     #[test]
     fn identity_plate_image_draws_at_its_opacity_and_a_missing_one_is_reported() {
-        let dir = std::env::temp_dir().join(format!("lc-plate-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-plate");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("plate.png");
         let red = Image::filled(40, 20, [255u8, 0, 0, 255]);

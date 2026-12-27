@@ -888,7 +888,7 @@ mod tests {
     }
 
     fn files(tag: &str, n: usize) -> (std::path::PathBuf, Vec<String>) {
-        let dir = std::env::temp_dir().join(format!("lc-photos-{tag}-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("lc-photos-{tag}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let paths = (0..n)

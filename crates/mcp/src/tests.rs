@@ -82,7 +82,7 @@ fn tools_list_has_helpers_and_every_command() {
 /// The `import` helper passes the copy options through: a folder template files the copy.
 #[test]
 fn import_tool_copies_with_a_folder_template() {
-    let base = std::env::temp_dir().join(format!("lc-mcp-import-tpl-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-import-tpl");
     let _ = std::fs::remove_dir_all(&base);
     let (src, dest) = (base.join("card"), base.join("out"));
     std::fs::create_dir_all(&src).unwrap();
@@ -104,7 +104,7 @@ fn import_tool_copies_with_a_folder_template() {
 /// a photo's original.
 #[test]
 fn path_writes_never_replace_an_original() {
-    let base = std::env::temp_dir().join(format!("lc-mcp-guard-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-guard");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let img = localphoto_raster::Rgba8 { width: 8, height: 8, data: vec![[90, 30, 9, 255]; 64] };
@@ -152,7 +152,7 @@ fn export_refuses_unknown_params_and_bad_values() {
 #[test]
 fn export_checks_the_depth_of_the_format_a_bare_path_gets() {
     let mut b = Headless::demo();
-    let base = std::env::temp_dir().join(format!("lc-mcp-bare-path-depth-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-bare-path-depth");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     for name in ["output", "output.xyz"] {
@@ -174,7 +174,7 @@ fn export_checks_the_depth_of_the_format_a_bare_path_gets() {
 #[test]
 fn a_preset_depth_is_judged_against_the_format_written() {
     let mut b = Headless::demo();
-    let base = std::env::temp_dir().join(format!("lc-mcp-preset-depth-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-preset-depth");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     b.session.export_presets.push(localphoto_engine::export::ExportPreset { name: "Deep".into(), params: json!({"bitDepth": 16}) });
@@ -188,7 +188,7 @@ fn a_preset_depth_is_judged_against_the_format_written() {
 #[test]
 fn export_tool_forwards_its_advertised_options() {
     let mut b = Headless::demo();
-    let base = std::env::temp_dir().join(format!("lc-mcp-export-fwd-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-export-fwd");
     let _ = std::fs::remove_dir_all(&base);
     let r = call_tool(&mut b, "export", &json!({"dir": base.to_string_lossy(), "subfolder": "sub", "longEdge": 64, "format": "png"}));
     assert!(!r.is_error, "{r:?}");
@@ -211,7 +211,7 @@ fn export_adds_to_apple_photos_where_there_is_photos() {
         c.lock().unwrap().push(args.to_vec());
         Ok(localphoto_engine::apple_photos::Output { status: Some(0), stdout: "ID-1/L0/001\n".into(), stderr: String::new() })
     }));
-    let base = std::env::temp_dir().join(format!("lc-mcp-export-photos-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-export-photos");
     let _ = std::fs::remove_dir_all(&base);
     let r = call_tool(&mut b, "export", &json!({"dir": base.to_string_lossy(), "longEdge": 32, "addToPhotos": true, "photosAlbum": "From \"MCP\""}));
     if cfg!(target_os = "macos") {
@@ -264,7 +264,7 @@ fn a_one_shot_process_never_ends_during_a_photos_import() {
     }
     let _serial = crate::serial_sockets_and_children();
     for mode in ["default", "nowait"] {
-        let dir = std::env::temp_dir().join(format!("lc-mcp-photos-child-{mode}-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("lc-mcp-photos-child-{mode}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.jpg"), b"jpeg").unwrap();
@@ -294,7 +294,7 @@ fn a_one_shot_process_never_ends_during_a_photos_import() {
 /// The `import` helper moves: renamed into the folder template, the source removed.
 #[test]
 fn import_tool_moves_with_a_folder_template() {
-    let base = std::env::temp_dir().join(format!("lc-mcp-import-move-{}", std::process::id()));
+    let base = localphoto_testkit::scratch("lc-mcp-import-move");
     let _ = std::fs::remove_dir_all(&base);
     let (src, dest) = (base.join("card"), base.join("out"));
     std::fs::create_dir_all(&src).unwrap();

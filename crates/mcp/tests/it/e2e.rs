@@ -113,7 +113,7 @@ fn headless_set_exposure_and_render() {
 
 #[test]
 fn import_render_export_real_file() {
-    let dir = std::env::temp_dir().join(format!("localphoto-mcp-e2e-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("localphoto-mcp-e2e");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     // A synthetic gradient PNG to import.
     let img = localphoto_raster::Rgba8::from_fn(96, 64, |x, y| [(x * 2) as u8, (y * 3) as u8, 128, 255]);
@@ -245,7 +245,7 @@ impl Backend for HoldAfterFirst {
 /// the cancel is read, so neither can finish first on a fast machine.
 #[test]
 fn export_progress_and_cancel() {
-    let dir = std::env::temp_dir().join(format!("lc-mcp-progress-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-mcp-progress");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (input, mut send) = std::io::pipe().unwrap();
@@ -340,7 +340,7 @@ fn export_progress_and_cancel() {
 
 #[test]
 fn export_without_token_finishes_after_eof() {
-    let dir = std::env::temp_dir().join(format!("lc-mcp-eof-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-mcp-eof");
     let _ = std::fs::remove_dir_all(&dir);
     let mut headless = Headless::demo();
     let ids: Vec<_> = headless.session.visible_cloned().iter().take(2).map(|id| id.0).collect();

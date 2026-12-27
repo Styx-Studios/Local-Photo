@@ -300,7 +300,7 @@ mod tests {
     }
 
     fn temp_model(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("lc-faces-runtime-{name}-{}.onnx", std::process::id()));
+        let p = localphoto_testkit::scratch(&format!("lc-faces-runtime-{name}.onnx"));
         std::fs::write(&p, bytes).unwrap();
         p
     }

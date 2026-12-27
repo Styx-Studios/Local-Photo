@@ -126,7 +126,7 @@ mod tests {
     use super::*;
 
     fn write(name: &str, header: &str, data_len: usize) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("lc-weights-{name}-{}.safetensors", std::process::id()));
+        let p = localphoto_testkit::scratch(&format!("lc-weights-{name}.safetensors"));
         let mut b = (header.len() as u64).to_le_bytes().to_vec();
         b.extend_from_slice(header.as_bytes());
         b.extend(std::iter::repeat_n(0u8, data_len));
@@ -161,7 +161,7 @@ mod tests {
         let wrap = write("wrap", r#"{"a":{"dtype":"F32","shape":[1],"data_offsets":[18446744073709551612,18446744073709551616]}}"#, 16);
         assert!(Weights::open(&wrap).is_err());
         // a header longer than the file
-        let p = std::env::temp_dir().join(format!("lc-weights-hdr-{}.safetensors", std::process::id()));
+        let p = localphoto_testkit::scratch("lc-weights-hdr.safetensors");
         std::fs::write(&p, 1000u64.to_le_bytes()).unwrap();
         assert!(Weights::open(&p).is_err());
         for f in [ok, short, huge, wrap, p] {

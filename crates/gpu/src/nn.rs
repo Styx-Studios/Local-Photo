@@ -884,7 +884,7 @@ mod tests {
     use localphoto_denoise::{onnx, reference, synthetic};
 
     fn net(tile: u64, ch: u64, depth: usize, seed: u64) -> Net {
-        let path = std::env::temp_dir().join(format!("lc-nn-{}-{tile}-{ch}-{depth}-{seed}.onnx", std::process::id()));
+        let path = localphoto_testkit::scratch(&format!("lc-nn-{tile}-{ch}-{depth}-{seed}.onnx"));
         std::fs::write(&path, synthetic::unet_onnx(tile, ch, depth, seed)).unwrap();
         let n = onnx::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);

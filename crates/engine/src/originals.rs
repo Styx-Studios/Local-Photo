@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn originals_and_their_sidecars_are_protected_by_identity() {
-        let d = std::env::temp_dir().join(format!("lc-originals-{}", std::process::id()));
+        let d = localphoto_testkit::scratch("lc-originals");
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("sub")).unwrap();
         let orig = d.join("IMG_1.jpg");
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn write_targets_pin_absent_paths_and_recheck_the_current_library() {
-        let d = std::env::temp_dir().join(format!("lc-write-targets-{}", std::process::id()));
+        let d = localphoto_testkit::scratch("lc-write-targets");
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let mut s = crate::Session::new();

@@ -1406,7 +1406,7 @@ fn ai_masks_without_the_model_explain_themselves() {
     assert!(e.contains("SAM 3") || e.contains("not available"), "{e}");
     let e = s.execute("mask.add", &json!({"kind": "prompt", "text": "sky"})).unwrap_err().to_string();
     assert!(e.contains("SAM 3") || e.contains("not available"), "{e}");
-    let empty = std::env::temp_dir().join(format!("lc-no-sam3-{}", std::process::id()));
+    let empty = localphoto_testkit::scratch("lc-no-sam3");
     s.segmenter.dir = Some(empty.clone());
     let e = s.execute("mask.objectPoint", &json!({"x": 0.5, "y": 0.5})).unwrap_err().to_string();
     assert!(e.contains(&empty.display().to_string()) || e.contains("not available"), "names the folder: {e}");

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::Session;
 
 pub(crate) fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-facerec-{name}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-facerec-{name}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

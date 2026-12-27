@@ -25,7 +25,7 @@ pub type ProgressHook = Box<dyn FnMut(usize, usize, &str) -> bool + Send>;
 pub struct Remote(craft_mcp::remote::Remote);
 
 impl Remote {
-    /// Send calls to `app`: a connected one (`craft_mcp::remote::reach_app_with_variable`), or one
+    /// Send calls to `app`: a connected one (`craft_mcp::remote::reach_app_within`), or one
     /// that connects on the first call (`lazy_authenticated`).
     pub fn new(app: craft_mcp::remote::Remote) -> Self {
         Self(app)

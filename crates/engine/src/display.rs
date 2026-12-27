@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn load_reports_and_rejects() {
-        let dir = std::env::temp_dir().join(format!("localphoto-display-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-display");
         std::fs::create_dir_all(&dir).unwrap();
         let good = dir.join("p3.icc");
         std::fs::write(&good, localphoto_codecs::icc::write_named(localphoto_codecs::NamedSpace::DisplayP3)).unwrap();

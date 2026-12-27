@@ -21,3 +21,4 @@ log = { workspace = true }
 
 [dev-dependencies]
 craft-mcp = { workspace = true, features = ["testing"] }
+localphoto-testkit = { workspace = true }

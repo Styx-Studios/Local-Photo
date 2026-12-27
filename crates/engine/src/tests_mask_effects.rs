@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::Session;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-effects-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-effects-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

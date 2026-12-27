@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn oversized_history_archive_keeps_prepared_import_successful_with_warning() {
-        let archive_dir = std::env::temp_dir().join(format!("localphoto-lr-prepared-scale-{}", std::process::id()));
+        let archive_dir = localphoto_testkit::scratch("localphoto-lr-prepared-scale");
         let mut data = empty_data();
         data.photos = (0..5_000)
             .map(|source_id| {
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn execute_fn_import_does_not_rewrite_source_sidecar() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lr-job-sidecar-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lr-job-sidecar");
         let path = dir.join("source.jpg");
         let sidecar = dir.join("source.xmp");
         std::fs::create_dir_all(&dir).unwrap();

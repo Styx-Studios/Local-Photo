@@ -118,7 +118,7 @@ fn photo(c: &mut Catalog, path: &Path) -> Arc<Photo> {
 /// sidecars' dates.
 #[test]
 fn a_check_from_the_listing_is_the_check_from_the_disk() {
-    let dir = std::env::temp_dir().join(format!("lc-listing-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-listing");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let news = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="5"/></rdf:RDF></x:xmpmeta>"#;

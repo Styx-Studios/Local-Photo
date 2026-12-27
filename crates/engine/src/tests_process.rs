@@ -165,7 +165,7 @@ fn copy_paste_sync_presets_and_auto_sync_keep_each_photos_process() {
 
 #[test]
 fn process_numbers_survive_a_reopen_and_develop_get_reports_them() {
-    let dir = std::env::temp_dir().join(format!("lc-process-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-process");
     let _ = std::fs::remove_dir_all(&dir);
     let mut s = Session::new();
     s.open_library(&dir, true).unwrap();

@@ -29,7 +29,7 @@ impl Drop for Lib {
 /// A library with one preview-only CR3, its flag stamped by [`OTHER`] as a library saved by
 /// another version would be.
 fn library(name: &str) -> Lib {
-    let dir = std::env::temp_dir().join(format!("lc-recheck-{name}-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch(&format!("lc-recheck-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     let (lib, files) = (dir.join("lib"), dir.join("files"));
     std::fs::create_dir_all(&files).unwrap();

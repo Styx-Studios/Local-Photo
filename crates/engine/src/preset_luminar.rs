@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn import_command_reads_looks_and_bundle_folders() {
-        let dir = std::env::temp_dir().join(format!("lc-luminar-import-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-luminar-import");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Wild/Vintage.lmp/Contents/resources")).unwrap();
         std::fs::write(dir.join("Wild/Vintage.lmp/Contents/preset.lmp"), modern()).unwrap();

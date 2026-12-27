@@ -2455,7 +2455,7 @@ mod tests {
 
     #[test]
     fn graphic_watermark_honours_exif_orientation() {
-        let dir = std::env::temp_dir().join(format!("lc-wm-orientation-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-wm-orientation");
         std::fs::create_dir_all(&dir).unwrap();
         let logo = Rgba8::from_fn(40, 20, |x, _| if x < 20 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
         for orientation in [2, 6] {
@@ -2491,7 +2491,7 @@ mod tests {
 
     #[test]
     fn graphic_watermark_keeps_aspect_when_fitted_and_rotated() {
-        let dir = std::env::temp_dir().join(format!("lc-wm-aspect-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-wm-aspect");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tall.png");
         let logo = Rgba8::from_fn(40, 160, |_, _| [255, 0, 0, 255]);
@@ -2520,7 +2520,7 @@ mod tests {
 
     #[test]
     fn graphic_watermark_fit_preserves_anchor_insets() {
-        let dir = std::env::temp_dir().join(format!("lc-wm-insets-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-wm-insets");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tall.png");
         let logo = Rgba8::from_fn(40, 160, |_, _| [255, 0, 0, 255]);
@@ -2896,7 +2896,7 @@ mod tests {
 
     #[test]
     fn graphic_watermark_is_placed_scaled_and_blended() {
-        let dir = std::env::temp_dir().join(format!("lc-wm-logo-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-wm-logo");
         std::fs::create_dir_all(&dir).unwrap();
         let logo_path = dir.join("logo.png");
         // 40×20: left half opaque red, right half fully transparent

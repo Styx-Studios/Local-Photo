@@ -19,7 +19,7 @@ struct Scratch(std::path::PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("localphoto-print-{tag}-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("localphoto-print-{tag}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
@@ -204,7 +204,7 @@ fn media_box(pdf: &[u8]) -> (f64, f64) {
 }
 
 fn temp_pdf(name: &str) -> String {
-    std::env::temp_dir().join(format!("localphoto-print-{name}-{}.pdf", std::process::id())).to_string_lossy().to_string()
+    localphoto_testkit::scratch(&format!("localphoto-print-{name}.pdf")).to_string_lossy().to_string()
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn export_pdf_uses_the_japanese_paper_sizes() {
 fn export_pdf_with_a_printer_profile() {
     let mut s = Session::with_demo();
     let ids: Vec<u64> = s.catalog.photos().take(1).map(|p| p.id.0).collect();
-    let dir = std::env::temp_dir().join(format!("localphoto-print-icc-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("localphoto-print-icc");
     std::fs::create_dir_all(&dir).unwrap();
     let icc = dir.join("Fine Art Matte.icc");
     std::fs::write(&icc, localphoto_codecs::icc::write_named(localphoto_codecs::NamedSpace::AdobeRgb)).unwrap();

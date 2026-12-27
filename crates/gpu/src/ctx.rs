@@ -778,7 +778,7 @@ mod tests {
     fn run_child(child: &str) -> Option<String> {
         let exe = std::env::current_exe().unwrap();
         // output goes to files: a pipe nobody reads while we wait could fill and stall the child
-        let log = |stream: &str| std::env::temp_dir().join(format!("lc-gpu-{child}-{}.{stream}", std::process::id()));
+        let log = |stream: &str| localphoto_testkit::scratch(&format!("lc-gpu-{child}.{stream}"));
         let (out_path, err_path) = (log("out"), log("err"));
         let mut proc = std::process::Command::new(exe)
             .args(["--exact", &format!("ctx::tests::{child}"), "--ignored", "--nocapture", "--test-threads=1"])

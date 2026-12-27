@@ -1219,7 +1219,7 @@ fn a_sony_fixture_that_differs_from_its_pin_fails() {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    let dir = Gone(std::env::temp_dir().join(format!("localphoto-sony-pin-{}", std::process::id())));
+    let dir = Gone(localphoto_testkit::scratch("localphoto-sony-pin"));
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join("arw-sony-a7cr-compressed.arw"), b"not the pinned file").unwrap();
     pinned_sony(&dir.0, "arw-sony-a7cr-compressed.arw");

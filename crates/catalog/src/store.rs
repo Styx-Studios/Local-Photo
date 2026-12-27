@@ -264,7 +264,7 @@ mod tests_staging {
     #[cfg(unix)]
     #[test]
     fn a_link_at_the_staging_name_is_never_written_through() {
-        let dir = std::env::temp_dir().join(format!("lc-staging-link-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-staging-link");
         let _ = std::fs::remove_dir_all(&dir);
         let mut store = FsStore::open(&dir).unwrap();
         let victim = dir.join("victim.txt");
@@ -285,7 +285,7 @@ mod tests_staging {
     /// bytes (CWE-59, Audit row 107); the snapshot write already removes such a link (#1502).
     #[test]
     fn append_and_truncate_refuse_a_link_at_the_name() {
-        let dir = std::env::temp_dir().join(format!("lc-log-link-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-log-link");
         let _ = std::fs::remove_dir_all(&dir);
         let victim = dir.join("victim.txt");
         std::fs::create_dir_all(&dir).unwrap();

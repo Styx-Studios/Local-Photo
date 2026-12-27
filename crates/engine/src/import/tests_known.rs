@@ -47,7 +47,7 @@ fn a_scan_knows_the_library_photos_of_the_files_it_found() {
 /// scan, as the import review runs it), then each is found for what it is.
 #[test]
 fn a_scan_finds_what_the_library_has_by_path_and_by_content() {
-    let dir = std::env::temp_dir().join(format!("lc-known-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-known");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let at = |name: &str| dir.join(name).to_string_lossy().to_string();

@@ -11,7 +11,7 @@ use crate::Session;
 use crate::focus_scan::{read_focus, record_contains, record_len};
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-focus-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-focus-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

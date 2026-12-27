@@ -261,7 +261,7 @@ fn dropping_the_journal_waits_for_its_snapshot() {
 /// ignores; edits during the snapshot survive; reopening resumes appends.
 #[test]
 fn fs_store_background_snapshot() {
-    let dir = std::env::temp_dir().join(format!("lc-journal-bg-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-journal-bg");
     let _ = std::fs::remove_dir_all(&dir);
     let (mut j, mut live, _) = Journal::open(Box::new(FsStore::open(&dir).unwrap())).unwrap();
     for k in 0..200 {

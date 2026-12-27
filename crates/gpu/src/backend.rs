@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn init_marker_is_written_during_creation_and_removed_after() {
-        let dir = std::env::temp_dir().join(format!("lc-gpu-marker-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-gpu-marker");
         let m = dir.join("gpu-init.marker");
         let _ = std::fs::remove_dir_all(&dir);
         // a local scope counter: other tests create real devices through the process-wide one
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn with_init_marker_writes_the_process_wide_marker() {
-        let dir = std::env::temp_dir().join(format!("lc-gpu-global-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-gpu-global");
         let m = dir.join("gpu-init.marker");
         let _ = std::fs::remove_dir_all(&dir);
         set_init_marker(Some(m.clone()));
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn overlapping_scopes_share_one_marker_until_the_last_ends() {
-        let dir = std::env::temp_dir().join(format!("lc-gpu-scopes-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-gpu-scopes");
         let m = dir.join("gpu-init.marker");
         let _ = std::fs::remove_dir_all(&dir);
         let active = Mutex::new(0);
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn a_panic_inside_the_scope_still_removes_the_marker() {
-        let dir = std::env::temp_dir().join(format!("lc-gpu-panic-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-gpu-panic");
         let m = dir.join("gpu-init.marker");
         let _ = std::fs::remove_dir_all(&dir);
         let active = Mutex::new(0);

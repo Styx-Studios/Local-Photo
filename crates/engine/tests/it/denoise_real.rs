@@ -17,7 +17,7 @@ use localphoto_engine::Session;
 use serde_json::{Value, json};
 
 fn temp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-denoise-real-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-denoise-real-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

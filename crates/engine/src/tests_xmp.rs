@@ -29,7 +29,7 @@ pub(crate) fn same_path_for_volume(a: &Path, b: &Path) -> bool {
 }
 
 pub(crate) fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-xmp-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-xmp-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

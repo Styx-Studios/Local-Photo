@@ -223,7 +223,7 @@ mod tests {
     use std::net::TcpListener;
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("lc-denoise-dl-{name}-{}", std::process::id()));
+        let d = localphoto_testkit::scratch(&format!("lc-denoise-dl-{name}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::Session;
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-import-{tag}-{}", std::process::id()));
+    let d = localphoto_testkit::scratch(&format!("lc-import-{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -130,7 +130,7 @@ fn civil_dates() {
 #[test]
 fn browsing_a_folder_lists_its_photos_without_adding_them() {
     use crate::LibrarySource;
-    let dir = std::env::temp_dir().join(format!("lc-browse-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-browse");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let png = |p: &std::path::Path, seed: u8| {
@@ -332,7 +332,7 @@ fn find_missing_does_not_take_a_look_alike_for_a_file_name_with_a_backslash() {
 
 #[test]
 fn missing_files_are_found_and_relinked() {
-    let dir = std::env::temp_dir().join(format!("lc-missing-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-missing");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("old")).unwrap();
     std::fs::create_dir_all(dir.join("moved/deeper")).unwrap();
@@ -374,7 +374,7 @@ fn missing_files_are_found_and_relinked() {
 
 #[test]
 fn recently_added_covers_recent_imports_newest_first() {
-    let dir = std::env::temp_dir().join(format!("lc-recent-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lc-recent");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let png = |name: &str, seed: u8| {
@@ -1235,7 +1235,7 @@ fn smart_previews_folder_is_chosen_per_library() {
 #[test]
 fn missing_photos_skip_local_browse_records() {
     use localphoto_catalog::{Op, Photo, PhotoId, Source};
-    let gone = std::env::temp_dir().join(format!("lc-missing-scope-{}", std::process::id()));
+    let gone = localphoto_testkit::scratch("lc-missing-scope");
     let mut s = Session::new();
     let mut ops = Vec::new();
     for i in 0..205u64 {

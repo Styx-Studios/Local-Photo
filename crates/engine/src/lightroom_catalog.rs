@@ -1570,7 +1570,7 @@ mod tests {
 
     #[test]
     fn persistent_reimport_keeps_copy_and_collection_ids_and_capture_time() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lrcat-reimport-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lrcat-reimport");
         let mut s = crate::Session::new();
         s.open_library(&dir, false).unwrap();
         let mut data = sample();
@@ -1702,7 +1702,7 @@ mod tests {
     #[test]
     fn reads_native_sqlite_tables_without_lightroom_or_external_processes() {
         let bytes = native_catalog(&photo_tables(("/catalog/", "")));
-        let path = std::env::temp_dir().join(format!("localphoto-native-catalog-{}.lrcat", std::process::id()));
+        let path = localphoto_testkit::scratch("localphoto-native-catalog.lrcat");
         std::fs::write(&path, &bytes).unwrap();
         let catalog = read(&path).unwrap();
         assert_eq!(catalog.photos.len(), 1);
@@ -1739,7 +1739,7 @@ mod tests {
 
     /// Reads `tables` as a catalog file and returns what the reader made of it.
     fn read_tables(tables: &[(&str, &str, Vec<Vec<SqlValue>>)], name: &str) -> CatalogImport {
-        let path = std::env::temp_dir().join(format!("localphoto-{name}-{}.lrcat", std::process::id()));
+        let path = localphoto_testkit::scratch(&format!("localphoto-{name}.lrcat"));
         std::fs::write(&path, native_catalog_rows(tables, None)).unwrap();
         let catalog = read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -1809,7 +1809,7 @@ mod tests {
 
     #[test]
     fn preparation_skips_missing_original_probes_but_keeps_catalog_records() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lrcat-offline-probes-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lrcat-offline-probes");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("source.lrcat");
         let root = dir.join("offline");
@@ -1839,7 +1839,7 @@ mod tests {
 
     #[test]
     fn probed_original_is_counted_once_and_reimport_adds_nothing() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lrcat-present-probes-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lrcat-present-probes");
         std::fs::create_dir_all(dir.join("Photos")).unwrap();
         let source = dir.join("source.lrcat");
         std::fs::write(dir.join("Photos/test.ARW"), b"original").unwrap();
@@ -1866,7 +1866,7 @@ mod tests {
 
     #[test]
     fn a_root_missing_here_is_found_relative_to_the_catalog() {
-        let dir = std::env::temp_dir().join(format!("localphoto-relocated-catalog-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-relocated-catalog");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Lightroom")).unwrap();
         std::fs::create_dir_all(dir.join("RAW")).unwrap();
@@ -1885,7 +1885,7 @@ mod tests {
 
     #[test]
     fn originals_on_other_computers_are_never_looked_at_or_added() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lrcat-remote-roots-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lrcat-remote-roots");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Photos")).unwrap();
         std::fs::write(dir.join("Photos/test.ARW"), b"original").unwrap();
@@ -2105,7 +2105,7 @@ mod tests {
     /// (#2589).
     #[test]
     fn a_content_duplicate_keeps_the_rights_metadata_in_its_file() {
-        let dir = std::env::temp_dir().join(format!("localphoto-lrcat-duplicate-rights-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-lrcat-duplicate-rights");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Photos")).unwrap();
         let source = dir.join("source.lrcat");

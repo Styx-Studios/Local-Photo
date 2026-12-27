@@ -506,12 +506,9 @@ impl Serialize for RowRef<'_> {
 mod tests {
     use super::*;
     use crate::lightroom_catalog::{CatalogImport, CatalogPhoto};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
 
     fn tempdir() -> PathBuf {
-        let path = std::env::temp_dir().join(format!("localphoto-lr-archive-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let path = localphoto_testkit::scratch("localphoto-lr-archive");
         fs::create_dir_all(&path).unwrap();
         path
     }

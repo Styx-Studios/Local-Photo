@@ -27,12 +27,16 @@ pub struct Device {
 pub const MAX_AGE: Duration = Duration::from_secs(2);
 
 /// Folders whose children are mounted volumes on this platform. `LOCALPHOTO_DEVICE_ROOTS`
-/// (paths joined like `PATH`) replaces them (tests, unusual mounts).
+/// (paths joined like `PATH`) replaces them (tests, unusual mounts). None in a process that is not the
+/// app or its command line ([`crate::host`]).
 fn mount_parents() -> Vec<std::path::PathBuf> {
     if let Some(v) = std::env::var_os("LOCALPHOTO_DEVICE_ROOTS") {
         return std::env::split_paths(&v).collect();
     }
     let mut out = Vec::new();
+    if !crate::host::connected() {
+        return out;
+    }
     if cfg!(target_os = "macos") {
         out.push("/Volumes".into());
     } else if cfg!(any(target_os = "linux", target_os = "freebsd")) {
@@ -171,7 +175,7 @@ pub fn on_change(f: impl Fn() + Send + Sync + 'static) {
 
 fn scan() -> Vec<Device> {
     let mut extra = Vec::new();
-    if cfg!(windows) && std::env::var_os("LOCALPHOTO_DEVICE_ROOTS").is_none() {
+    if cfg!(windows) && crate::host::connected() && std::env::var_os("LOCALPHOTO_DEVICE_ROOTS").is_none() {
         extra.extend((b'D'..=b'Z').map(|c| std::path::PathBuf::from(format!("{}:\\", c as char))));
     }
     devices_in(&mount_parents(), extra)
@@ -219,7 +223,7 @@ mod tests {
 
     #[test]
     fn volumes_with_a_dcim_folder_are_devices() {
-        let base = std::env::temp_dir().join(format!("lc-devices-{}", std::process::id()));
+        let base = localphoto_testkit::scratch("lc-devices");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("EOS_DIGITAL/DCIM/100CANON")).unwrap();
         std::fs::create_dir_all(base.join("Backup/Photos")).unwrap();
