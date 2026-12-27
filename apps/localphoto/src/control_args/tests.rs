@@ -157,11 +157,10 @@ fn an_app_started_again_has_no_token_on_its_command_line() {
 fn what_says_that_a_program_started_the_app() {
     let token = format!("--control-token={CHOSEN}");
     for args in [&["--control", "7980"][..], &["a.jpg", "--control=no"], &["--what", "--control"], &["--control-token", CHOSEN], &[&token]] {
-        assert!(started_by_a_program(&strings(args), None, false), "{args:?}");
+        assert!(started_by_a_program(&strings(args), false), "{args:?}");
     }
     for args in [&["a.jpg"][..], &[], &["--controls"], &["--what"]] {
-        assert!(!started_by_a_program(&strings(args), Some(OsStr::new("")), false), "{args:?}");
-        assert!(started_by_a_program(&strings(args), Some(OsStr::new("7980")), false), "{args:?}");
-        assert!(started_by_a_program(&strings(args), None, true), "{args:?} without preferences");
+        assert!(!started_by_a_program(&strings(args), false), "{args:?}");
+        assert!(started_by_a_program(&strings(args), true), "{args:?} without preferences");
     }
 }

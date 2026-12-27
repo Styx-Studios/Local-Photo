@@ -4,7 +4,7 @@
 //! channel doesn't run without it. No message repeats a value, which may be a token in the wrong
 //! place: an argument that isn't text at all is only counted ([`CommandLine`]).
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 
 use craft_mcp::control_auth::{TOKEN_FILE_FLAG, TOKEN_FLAG, Token, option_name, take_token_flag};
 
@@ -64,10 +64,11 @@ pub fn without_token(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> 
 }
 
 /// Whether a program started the app, and not a person who would read a message box: `args`, the options of the
-/// command line, have `--control` or `--control-token`, whatever comes with them, or the environment has the
-/// channel's port (`port`), or the run is one without preferences (`no_prefs`: tests, scripts).
-pub fn started_by_a_program(args: &[String], port: Option<&OsStr>, no_prefs: bool) -> bool {
-    no_prefs || port.is_some_and(|p| !p.is_empty()) || args.iter().any(|a| matches!(option_name(a), "--control" | TOKEN_FLAG))
+/// command line, have `--control` or `--control-token`, whatever comes with them, or the run is one without
+/// preferences (`no_prefs`: tests, scripts). `LOCALPHOTO_CONTROL_PORT` alone doesn't say it: set for the whole
+/// session, it is there when the person opens the app too.
+pub fn started_by_a_program(args: &[String], no_prefs: bool) -> bool {
+    no_prefs || args.iter().any(|a| matches!(option_name(a), "--control" | TOKEN_FLAG))
 }
 
 /// `--control PORT` or `--control=PORT`, given at most once.

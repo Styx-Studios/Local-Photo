@@ -992,7 +992,7 @@ fn main() -> ExitCode {
     alloc_release::install();
     let line = control_args::CommandLine::new(std::env::args_os().skip(1));
     let no_prefs = std::env::var_os("LOCALPHOTO_NO_PREFS").is_some();
-    let automated = control_args::started_by_a_program(&line.args, std::env::var_os("LOCALPHOTO_CONTROL_PORT").as_deref(), no_prefs);
+    let automated = control_args::started_by_a_program(&line.args, no_prefs);
     let (control_token, args) = control_args::split_token(line.args);
     let mut control = control_args::ControlArg::default();
     let mut refused = line.not_text;
