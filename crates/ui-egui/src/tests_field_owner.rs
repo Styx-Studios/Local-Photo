@@ -183,6 +183,29 @@ fn a_mask_name_is_not_given_to_the_next_photos_mask() {
     assert_eq!(masks(&h, first)[0].name, "Sky");
 }
 
+/// The field of a component without a name begins with what it is ("Linear Gradient"), and leaving it like that gives
+/// it no name.
+#[test]
+fn a_component_left_as_it_was_gets_no_name() {
+    let (mut h, [first, _]) = two_photos(RightPanel::Masking);
+    ask(&mut h, "engine.execute", json!({"command": "mask.add", "params": {"kind": "linear"}}));
+    h.settle(SETTLE);
+    let name = |h: &Headless| h.app.session.develop_of(PhotoId(first)).unwrap().masks[0].components[0].name.clone();
+    let undo = h.app.session.undo.len();
+    ask(&mut h, "ui.clickWidget", json!({"id": "component:0", "count": 2}));
+    h.step();
+    assert!(h.app.ui.renaming_mask.as_ref().is_some_and(|r| !r.text.is_empty()), "the field opens with what the list shows");
+    ask(&mut h, "ui.key", json!({"key": "Enter"}));
+    assert!(h.app.ui.renaming_mask.is_none());
+    assert_eq!((name(&h), h.app.session.undo.len()), (None, undo));
+    // Changed, it is a name.
+    ask(&mut h, "ui.clickWidget", json!({"id": "component:0", "count": 2}));
+    h.step();
+    ask(&mut h, "ui.text", json!({"text": " 2"}));
+    ask(&mut h, "ui.key", json!({"key": "Enter"}));
+    assert!(name(&h).is_some_and(|n| n.contains('2')), "{:?}", name(&h));
+}
+
 /// The dialog names its album: another one opened in its place, with the keyboard still in the field, is renamed to
 /// what is typed there and can't be undone into the first one's text.
 #[test]

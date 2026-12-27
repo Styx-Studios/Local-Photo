@@ -308,11 +308,8 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui, id: PhotoId) {
     divider(ui);
     egui::Frame::NONE.inner_margin(egui::Margin { left: 24, right: 22, top: 8, bottom: 8 }).show(ui, |ui| {
         for (i, c) in m.components.iter().enumerate() {
-            let (kind, icon) = kind_label(&c.shape);
-            let label = c.name.clone().unwrap_or_else(|| match &c.shape {
-                MaskShape::Prompt { text, .. } => format!("“{text}”"),
-                _ => menu_label(kind).to_string(),
-            });
+            let (_, icon) = kind_label(&c.shape);
+            let label = component_label(c);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 paint(ui.painter(), r, icon, t.text_label);
@@ -707,6 +704,14 @@ fn component_row_menu(app: &mut LocalPhotoApp, ui: &mut egui::Ui, mask: u32, k: 
     }
 }
 
+/// What a component is called in the list: its name or, without one, what it is.
+fn component_label(c: &localphoto_develop::MaskComponent) -> String {
+    c.name.clone().unwrap_or_else(|| match &c.shape {
+        MaskShape::Prompt { text, .. } => format!("“{text}”"),
+        shape => menu_label(kind_label(shape).0).to_string(),
+    })
+}
+
 /// Save the name being typed, if there is one and it changed. The commands rename the active photo's masks, so
 /// a name typed for another photo's is not given to one of its own.
 pub(crate) fn save_open_names(app: &mut LocalPhotoApp) {
@@ -722,7 +727,8 @@ pub(crate) fn save_open_names(app: &mut LocalPhotoApp) {
         None if !name.is_empty() && name != mask.name => {
             let _ = app.run("mask.rename", json!({"id": mask.id, "name": name}));
         }
-        Some(i) if mask.components.get(i).is_some_and(|c| Some(name) != c.name.as_deref()) => {
+        // (its field begins with what the list shows, which isn't always a name)
+        Some(i) if mask.components.get(i).is_some_and(|c| name != component_label(c)) => {
             let _ = app.run("mask.component", json!({"id": mask.id, "component": i, "action": "rename", "name": name}));
         }
         _ => {}
