@@ -456,7 +456,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("lc-denoise-{name}-{}.lcdn", std::process::id()))
+        localphoto_testkit::scratch(&format!("{name}.lcdn"))
     }
 
     fn picture(w: usize, h: usize) -> Rgb32f {

@@ -14,3 +14,6 @@ workspace = true
 localphoto-develop = { workspace = true }
 localphoto-geom = { workspace = true }
 quick-xml = { workspace = true }
+
+[dev-dependencies]
+localphoto-testkit = { workspace = true }

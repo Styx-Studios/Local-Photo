@@ -3770,6 +3770,7 @@ dependencies = [
  "faer-core",
  "localphoto-denoise-core",
  "localphoto-raster",
+ "localphoto-testkit",
  "miniz_oxide 0.9.1",
  "proptest",
  "rayon",
@@ -3786,6 +3787,7 @@ version = "0.3.8"
 dependencies = [
  "dhat",
  "localphoto-raster",
+ "localphoto-testkit",
  "miniz_oxide 0.9.1",
  "proptest",
  "rayon",
@@ -3870,6 +3872,7 @@ dependencies = [
 name = "localphoto-fetch"
 version = "0.3.8"
 dependencies = [
+ "localphoto-testkit",
  "log",
  "rustls",
  "rustls-rustcrypto",
@@ -3881,6 +3884,7 @@ dependencies = [
 name = "localphoto-geocode"
 version = "0.3.8"
 dependencies = [
+ "localphoto-testkit",
  "miniz_oxide 0.9.1",
  "serde",
 ]
@@ -3934,6 +3938,7 @@ version = "0.3.8"
 dependencies = [
  "localphoto-develop",
  "localphoto-geom",
+ "localphoto-testkit",
  "quick-xml 0.41.0",
 ]
 
@@ -4004,6 +4009,7 @@ version = "0.3.8"
 dependencies = [
  "jpeg-encoder",
  "localphoto-raster",
+ "localphoto-testkit",
  "log",
  "siphasher",
  "zune-core",

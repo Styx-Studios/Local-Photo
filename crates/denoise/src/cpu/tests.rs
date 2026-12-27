@@ -16,7 +16,7 @@ fn random(n: usize, seed: u32) -> Vec<f32> {
         .collect()
 }
 fn net(tile: usize, ch: u64, depth: usize, seed: u64) -> Net {
-    let p = std::env::temp_dir().join(format!("lc-purecpu-{}-{tile}-{ch}-{depth}-{seed}.onnx", std::process::id()));
+    let p = localphoto_testkit::scratch("net.onnx");
     std::fs::write(&p, synthetic::unet_onnx(tile as u64, ch, depth, seed)).unwrap();
     let n = crate::onnx::read(&p).unwrap();
     std::fs::remove_file(p).unwrap();

@@ -210,7 +210,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("lc-denoise-zip-{name}-{}", std::process::id()))
+        localphoto_testkit::scratch(name)
     }
 
     #[test]

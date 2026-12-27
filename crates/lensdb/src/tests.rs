@@ -226,7 +226,7 @@ fn fisheyes_get_no_rectilinear_warp_and_bad_shots_none() {
 
 #[test]
 fn load_dir_reads_xml_files_and_reports_bad_ones() {
-    let dir = std::env::temp_dir().join(format!("lensdb-test-{}", std::process::id()));
+    let dir = localphoto_testkit::scratch("lensdb");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.xml"), DB).unwrap();
     std::fs::write(dir.join("b.xml"), "<lensdatabase").unwrap();

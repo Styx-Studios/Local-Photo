@@ -135,7 +135,8 @@ fn the_tests_leave_the_users_folders_and_desktop_alone() {
     assert!(reached.is_empty(), "{}", reached.join("\n"));
 }
 
-/// A fixed name in the system's temporary folder is shared by every run, and by two of them at once.
+/// A fixed name in the system's temporary folder is shared by every run, and by two of them at once. The number of the
+/// process alone doesn't make it another: the system gives it again, and an old run's files are there.
 #[test]
 fn no_test_writes_under_a_name_every_run_shares() {
     // Only names that are looked for or compared as text: nothing is made there.
@@ -154,7 +155,6 @@ fn no_test_writes_under_a_name_every_run_shares() {
         .iter()
         .filter(|s| !compared.contains(&s.path.as_str()))
         .flat_map(|s| lines_with(s.tests(), "env::temp_dir()").into_iter().map(|l| format!("{}: {l}", s.path)))
-        .filter(|l| !l.contains("process::id()"))
         .collect();
     assert!(shared.is_empty(), "use `localphoto_testkit::scratch`:\n{}", shared.join("\n"));
 }

@@ -1296,7 +1296,7 @@ mod thumbnail_tests {
     }
 
     fn relink_destination() -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("lc-render-relinked-{}-{}.nef", std::process::id(), localphoto_preview::next_tick()));
+        let path = localphoto_testkit::scratch("lc-render-relinked.nef");
         std::fs::write(&path, b"replacement source").unwrap();
         path
     }
@@ -1322,7 +1322,7 @@ mod thumbnail_tests {
             assert!(!app.renderer.is_pending(slot));
             let message = app.renderer.failure_messages.last().expect("the collector emitted a diagnostic");
             assert!(message.contains("audit.jpg"), "{message}");
-            assert!(!message.contains("lc-render-relinked-"), "the failed request did not read the replacement: {message}");
+            assert!(!message.contains("lc-render-relinked"), "the failed request did not read the replacement: {message}");
             assert!(message.ends_with(": simulated decode failure"), "{message}");
         }
         std::fs::remove_file(replacement).unwrap();
@@ -1347,7 +1347,7 @@ mod thumbnail_tests {
         assert!(app.renderer.is_pending(slot));
         finish(&mut app, &work, &ctx, slot, new_job.run());
         let message = app.renderer.failure_messages.last().expect("new failure is reported");
-        assert!(message.contains("lc-render-relinked-"), "{message}");
+        assert!(message.contains("lc-render-relinked"), "{message}");
         assert!(!message.contains("audit.jpg"), "{message}");
         assert!(app.renderer.requests.is_empty(), "completed request identity is released");
         std::fs::remove_file(replacement).unwrap();

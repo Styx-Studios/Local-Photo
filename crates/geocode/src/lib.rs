@@ -299,8 +299,7 @@ mod tests {
 
     #[test]
     fn load_from_a_folder() {
-        let dir = std::env::temp_dir().join(format!("localphoto-geocode-load-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = localphoto_testkit::scratch("place-names");
         assert!(matches!(GeoNames::load(&dir), Err(GeocodeError::Missing(_))));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(GEONAMES_FILES[0]), "junk").unwrap();

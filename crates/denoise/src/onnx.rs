@@ -299,7 +299,7 @@ mod tests {
     use crate::synthetic::unet_onnx;
 
     fn temp_model(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("lc-denoise-onnx-{name}-{}.onnx", std::process::id()));
+        let p = localphoto_testkit::scratch(&format!("{name}.onnx"));
         std::fs::write(&p, bytes).unwrap();
         p
     }

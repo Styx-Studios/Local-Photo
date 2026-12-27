@@ -9,7 +9,7 @@ use localphoto_denoise_core::product::read_window;
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn temp(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("lc-denoise-{name}-{}.lcdn", std::process::id()))
+    localphoto_testkit::scratch(&format!("{name}.lcdn"))
 }
 
 /// A 2000 × 1024 product of key `k` (a 24 MB result): its 8 strips each claim 8 bytes that do not match their

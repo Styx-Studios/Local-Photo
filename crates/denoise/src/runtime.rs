@@ -289,7 +289,7 @@ mod tests {
     }
 
     fn temp_model(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("lc-denoise-runtime-{name}-{}.onnx", std::process::id()));
+        let p = localphoto_testkit::scratch(&format!("{name}.onnx"));
         std::fs::write(&p, bytes).unwrap();
         p
     }
@@ -406,7 +406,7 @@ mod cpu_tests {
             assert!(test_tile(t).0.is_empty());
             assert!(check_tile(t).is_empty());
         }
-        let path = std::env::temp_dir().join(format!("lc-cpu-load-{}.onnx", std::process::id()));
+        let path = localphoto_testkit::scratch("cpu-load.onnx");
         std::fs::write(&path, crate::synthetic::unet_onnx(64, 5, 1, 7)).unwrap();
         let mut m = DenoiserManifest {
             id: "synthetic".into(),

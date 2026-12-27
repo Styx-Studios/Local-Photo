@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn cleared_generation_cannot_read_or_repopulate_memory_or_disk() {
-    let dir = std::env::temp_dir().join(format!("lc-thumbnail-generation-{}-{}", std::process::id(), next_tick()));
+    let dir = localphoto_testkit::scratch("thumbnails");
     let cache = Arc::new(PreviewCache::with_disk(1 << 20, &dir, 1 << 20));
     let key = hash_bytes(b"same-key");
     let old = cache.generation();
@@ -51,9 +51,7 @@ fn retired_cache_keeps_its_files_but_refuses_every_read_and_write() {
 }
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("lc-preview-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
+    localphoto_testkit::scratch(tag)
 }
 
 fn gradient(w: usize, h: usize, seed: u8) -> Rgba8 {

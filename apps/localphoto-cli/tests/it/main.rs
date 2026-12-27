@@ -21,7 +21,7 @@ fn program() -> std::process::Command {
         program.env_remove(chosen);
     }
     // Never made: the program only looks there.
-    let nowhere = std::env::temp_dir().join(format!("localphoto-cli-test-no-home-{}", std::process::id()));
+    let nowhere = localphoto_testkit::scratch("no-home");
     for home in ["HOME", "USERPROFILE", "LOCALPHOTO_DEVICE_ROOTS"] {
         program.env(home, &nowhere);
     }
