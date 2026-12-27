@@ -256,17 +256,17 @@ fn general_tab(app: &mut LocalPhotoApp, ui: &mut egui::Ui, t: &Tokens) {
         let can = app.services.pick_folder.is_some();
         let r = ui.add_enabled(can, egui::Button::new(crate::i18n::tr("Open Library…")));
         register(ui, "button:settingsOpenLibrary", r.rect);
-        if r.clicked() {
-            if let Err(e) = app.run("app.openLibrary", json!({})) {
-                app.toast_error(ui.ctx(), e);
-            }
+        if r.clicked()
+            && let Err(e) = app.run("app.openLibrary", json!({}))
+        {
+            app.toast_error(ui.ctx(), e);
         }
         let r = ui.add_enabled(can, egui::Button::new(crate::i18n::tr("New Library…")));
         register(ui, "button:settingsNewLibrary", r.rect);
-        if r.clicked() {
-            if let Err(e) = app.run("app.newLibrary", json!({})) {
-                app.toast_error(ui.ctx(), e);
-            }
+        if r.clicked()
+            && let Err(e) = app.run("app.newLibrary", json!({}))
+        {
+            app.toast_error(ui.ctx(), e);
         }
         if !can {
             hint(ui, t, crate::i18n::tr("not available here"));
