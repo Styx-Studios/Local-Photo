@@ -4,12 +4,17 @@
 //! Photos that can't go there, or are there already, say so and stay where they are.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
 use serde_json::json;
 
 use crate::headless::Headless;
 use crate::{LocalPhotoApp, Services};
+
+const T: Duration = Duration::from_secs(120);
 
 /// Folders `trip` and `home` in a fresh temporary folder, with a photo file in each.
 fn folders(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -327,6 +332,88 @@ fn dont_ask_again_moves_the_next_drop_at_once() {
     // What the app said tells a drop that missed the row (nothing new) from a file that would not move.
     let dropped_on = folder_row(&h, &home);
     assert!(home.join("dunes.png").is_file(), "moved at once: {:?}, dropped at {target:?}, now {dropped_on:?}", toast(&h));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every check of a file on disk, on whatever thread but the one that draws, waits until the flag is set.
+fn slow_disk(h: &mut Headless) -> Arc<AtomicBool> {
+    let answers = Arc::new(AtomicBool::new(false));
+    let (awake, ui_thread) = (answers.clone(), std::thread::current().id());
+    h.app.session.media.availability.set_probe(Arc::new(move |path| {
+        let since = Instant::now();
+        while !awake.load(Ordering::SeqCst) && std::thread::current().id() != ui_thread && since.elapsed() < T {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Path::new(path).exists()
+    }));
+    answers
+}
+
+fn checking(h: &Headless) -> bool {
+    crate::panels::left::fs_cached_running(&h.view.ctx) > 0
+}
+
+/// Three photos, the folder holding both others open, no question before a move; and every photo's file being looked
+/// for where it is now, on a disk that doesn't answer yet. Returns the row of `home`, and what makes the disk answer.
+fn while_files_are_looked_for(root: &Path, trip: &Path, home: &Path) -> (Headless, Rect, Arc<AtomicBool>) {
+    std::fs::copy(trip.join("beach.png"), trip.join("dunes.png")).unwrap();
+    let mut h = app(&[(trip.join("beach.png"), false), (trip.join("dunes.png"), false), (home.join("garden.png"), false)]);
+    click(&mut h, &format!("libraryFolderToggle:{}", folder_key(root)));
+    h.app.ui.settings.ask_before_move = false;
+    assert!(h.settle(T));
+    let disk = slow_disk(&mut h);
+    let garden = id_of(&h, "garden.png");
+    h.app.run("photo.rate", json!({"ids": [garden], "rating": 1})).unwrap();
+    h.step();
+    assert!(checking(&h), "the catalog changed: the files are looked for again");
+    let target = folder_row(&h, home).unwrap();
+    (h, target, disk)
+}
+
+/// The check began before the move and ends after it: the photo isn't where it was, and isn't missing. The row that would
+/// say so comes above the folders, and the next drop would go to the folder above the one pointed at.
+#[test]
+fn a_photo_moved_while_its_file_is_looked_for_is_not_missing() {
+    let (root, trip, home) = folders("moved-meanwhile");
+    let (mut h, target, disk) = while_files_are_looked_for(&root, &trip, &home);
+    let beach = id_of(&h, "beach.png");
+    drop_beach(&mut h, beach, target);
+    assert!(home.join("beach.png").is_file(), "{}", toast(&h));
+    assert!(checking(&h), "still looking where the photo was");
+    disk.store(true, Ordering::SeqCst);
+    let said = std::cell::Cell::new(false);
+    let look = |h: &Headless| said.set(said.get() || widget(h, "source:missing").is_some());
+    assert!(h.step_until(T, |h| {
+        look(h);
+        !checking(h)
+    }));
+    for _ in 0..2 {
+        h.step();
+        look(&h);
+    }
+    assert!(!said.get(), "Missing Photos was shown");
+    assert_eq!(folder_row(&h, &home).map(|r| r.top()), Some(target.top()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A file does go away while a photo is over a folder: the row that says so waits for the button to go up.
+#[test]
+fn the_folders_stay_still_under_a_dragged_photo() {
+    let (root, trip, home) = folders("still");
+    let (mut h, target, disk) = while_files_are_looked_for(&root, &trip, &home);
+    let beach = id_of(&h, "beach.png");
+    let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
+    press(&mut h, from);
+    glide(&mut h, from, target.center());
+    std::fs::remove_file(trip.join("dunes.png")).unwrap();
+    disk.store(true, Ordering::SeqCst);
+    assert!(h.step_until(T, |h| !checking(h)));
+    h.step();
+    h.step();
+    assert_eq!(hint(&h).as_deref(), Some("Move 1 photo to “home”"));
+    release(&mut h, target.center());
+    assert!(home.join("beach.png").is_file(), "where it was pointed at: {}", toast(&h));
+    assert!(h.step_until(T, |h| widget(h, "source:missing").is_some()), "said once the button is up");
     let _ = std::fs::remove_dir_all(&root);
 }
 

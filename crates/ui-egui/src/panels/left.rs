@@ -820,41 +820,76 @@ fn date_rows(app: &mut LocalPhotoApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Whether the pointer is pressed, or let go this very frame. What a worker found out then waits: a row that comes or
+/// goes moves every row under it, and what is being dropped or clicked would land on another one.
+fn rows_held(ui: &egui::Ui) -> bool {
+    ui.input(|i| i.pointer.any_down() || i.pointer.any_released())
+}
+
 /// How many library photos have no file (Local browse records are not checked; see
 /// `cmd::missing::checked_path`). Checking stats every file, which on a network share takes
 /// seconds, so it runs on a worker thread: the count shown is the last finished one, refreshed
-/// at most every 5 s, and at once (after the running check) when the catalog changed.
+/// at most every 5 s, and at once (after the running check) when the catalog changed. The row it is
+/// for is drawn above every section: see [`rows_held`].
 fn missing_count(app: &mut LocalPhotoApp, ui: &mut egui::Ui) -> usize {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+    use std::sync::atomic::{AtomicBool, Ordering};
     #[derive(Clone, Default)]
     struct Job {
-        n: std::sync::Arc<AtomicUsize>,
+        /// The files a finished check did not find.
+        gone: std::sync::Arc<std::sync::Mutex<Option<Vec<String>>>>,
         running: std::sync::Arc<AtomicBool>,
+        shown: usize,
         at: f64,
         rev: u64,
     }
+    let answer = |job: &Job| job.gone.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     let id = egui::Id::unique("missing-count");
     let now = ui.input(|i| i.time);
     let rev = app.session.catalog.revision;
     let mut job: Job = ui.data(|d| d.get_temp(id)).unwrap_or(Job { rev: u64::MAX, at: f64::MIN, ..Default::default() });
-    let fresh = now - job.at < 5.0 && job.rev == rev;
-    if !fresh && !job.running.load(Relaxed) {
-        // the same scope as the Missing Photos view: library photos only, never Local browse records
-        let paths = localphoto_engine::cmd::missing::candidates(&app.session.catalog);
-        job.running.store(true, Relaxed);
-        job.at = now;
-        job.rev = rev;
-        let (n, running, ctx) = (job.n.clone(), job.running.clone(), ui.ctx().clone());
-        let work = move || {
-            let missing = paths.iter().filter(|p| !std::path::Path::new(p).exists()).count();
-            n.store(missing, Relaxed);
-            running.store(false, Relaxed);
-            ctx.request_repaint();
-        };
-        std::thread::spawn(work);
+    if job.running.load(Ordering::Acquire) {
+        return job.shown;
+    }
+    if rows_held(ui) {
+        // (the button going up is not always followed by another frame)
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        return job.shown;
+    }
+    if let Some(gone) = answer(&job) {
+        // A photo moved, renamed or removed while its file was looked for is not missing: it was looked for where it
+        // had been.
+        let gone: std::collections::HashSet<String> = gone.into_iter().collect();
+        let still = |p: &localphoto_catalog::Photo| localphoto_engine::cmd::missing::checked_path(p).is_some_and(|f| gone.contains(f));
+        job.shown = if gone.is_empty() { 0 } else { app.session.catalog.photos().filter(|p| still(p)).count() };
         ui.data_mut(|d| d.insert_temp(id, job.clone()));
     }
-    job.n.load(Relaxed)
+    let fresh = now - job.at < 5.0 && job.rev == rev;
+    if !fresh {
+        // the same scope as the Missing Photos view: library photos only, never Local browse records
+        let paths = localphoto_engine::cmd::missing::candidates(&app.session.catalog);
+        let exists = app.session.media.availability.probe();
+        job.running.store(true, Ordering::Release);
+        job.at = now;
+        job.rev = rev;
+        let checks = fs_running_counter(ui.ctx());
+        checks.fetch_add(1, Ordering::AcqRel);
+        let (out, running, done, ctx) = (job.gone.clone(), job.running.clone(), checks.clone(), ui.ctx().clone());
+        let work = move || {
+            let gone = paths.into_iter().filter(|p| !exists(p.as_str())).collect();
+            *out.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gone);
+            running.store(false, Ordering::Release);
+            // after the answer is stored, as in [`fs_cached`]
+            done.fetch_sub(1, Ordering::AcqRel);
+            ctx.request_repaint();
+        };
+        if let Err(e) = std::thread::Builder::new().name("lc-missing".into()).spawn(work) {
+            log::warn!("the missing photos can't be counted now: {e}");
+            job.running.store(false, Ordering::Release);
+            checks.fetch_sub(1, Ordering::AcqRel);
+        }
+        ui.data_mut(|d| d.insert_temp(id, job.clone()));
+    }
+    job.shown
 }
 
 /// Local's folders as they stand this frame, and the folder being browsed among them.
@@ -1049,9 +1084,9 @@ fn list_subfolders(path: &str) -> Vec<(String, String)> {
     v
 }
 
-/// How many [`fs_cached`] answers for `ctx` are being worked out right now. Rows appear (and
-/// the sidebar below them moves) when they land, so the headless driver counts them as pending
-/// work and waits for them before acting on widget positions.
+/// How many [`fs_cached`] answers and missing photos counts for `ctx` are being worked out right
+/// now. Rows appear (and the sidebar below them moves) when they land, so the headless driver
+/// counts them as pending work and waits for them before acting on widget positions.
 pub(crate) fn fs_cached_running(ctx: &egui::Context) -> usize {
     fs_running_counter(ctx).load(std::sync::atomic::Ordering::Acquire)
 }

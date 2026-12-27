@@ -160,6 +160,10 @@ doesn't open, the first one is opened again with what no file of it says (`Sessi
 holds such a number goes in one of the two, and background work that ends on photos by number carries its library, or
 keeps the library from being switched as a merge does.
 
+A row that comes or goes moves the ones under it, and a photo dropped on a folder moves its file there. What a worker
+thread finds out about files changes the sidebar only while no button is down (`rows_held` in `panels/left.rs`), and is
+compared with the catalog as it is by then.
+
 ## Build
 ```
 cargo build --locked          # debug
