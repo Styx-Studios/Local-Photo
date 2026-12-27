@@ -459,6 +459,21 @@ fn batch_merge_runs_each_set_in_turn() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The first set can't be merged (demo photos have no files): the others don't stay queued, which would keep the library
+/// from being switched.
+#[test]
+fn a_batch_that_does_not_start_leaves_nothing_queued() {
+    let mut app = LocalPhotoApp::new(localphoto_engine::Session::with_demo(), Services::default());
+    let ids: Vec<u64> = app.session.visible_cloned().iter().take(4).map(|id| id.0).collect();
+    for set in ids.chunks(2) {
+        app.run("stack.group", json!({"ids": set})).unwrap();
+    }
+    let e = app.run("merge.hdrBatch", json!({"ids": ids})).unwrap_err();
+    assert!(e.contains("demo photo"), "{e}");
+    assert!(app.merge.final_task.is_none() && app.merge.batch.is_empty(), "{:?}", app.merge.batch);
+    assert_eq!(crate::panels::settings::can_switch_library(&app), Ok(()));
+}
+
 #[test]
 fn find_missing_shows_an_indeterminate_row() {
     let mut h = demo();

@@ -219,7 +219,11 @@ pub fn start_batch(app: &mut LocalPhotoApp, p: &Value) -> Result<Value, String> 
     }
     let n = sets.len();
     app.merge.batch = sets.into();
-    next_in_batch(app)?;
+    if let Err(e) = next_in_batch(app) {
+        // None is running, so no end of one would start the rest: left here, they would hold the library for good.
+        app.merge.batch.clear();
+        return Err(e);
+    }
     Ok(json!({"started": true, "sets": n}))
 }
 
