@@ -199,6 +199,14 @@ fn a_sidecar_waits(dir: &std::path::Path) -> (LocalPhotoApp, u64) {
     (app, id.0)
 }
 
+/// A library that passes every check and then doesn't open.
+fn damaged_library(dir: &std::path::Path) -> String {
+    let damaged = dir.join("damaged");
+    std::fs::create_dir_all(&damaged).unwrap();
+    std::fs::write(damaged.join(localphoto_catalog::journal::SNAPSHOT), "not a catalog").unwrap();
+    damaged.to_string_lossy().into_owned()
+}
+
 /// The other library passes every check and then doesn't open. The one open before is opened again, with what it had
 /// and no file of it says.
 #[test]
@@ -211,10 +219,7 @@ fn a_switch_that_fails_gives_back_what_waited() {
     app.session.media.availability.set_probe(std::sync::Arc::new(move |_| there.load(Ordering::SeqCst)));
     let album = app.run("album.create", json!({"name": "Prints"})).unwrap()["id"].as_u64().unwrap();
     app.run("album.setTarget", json!({"id": album})).unwrap();
-    let damaged = dir.join("damaged");
-    std::fs::create_dir_all(&damaged).unwrap();
-    std::fs::write(damaged.join(localphoto_catalog::journal::SNAPSHOT), "not a catalog").unwrap();
-    let e = app.run("app.openLibrary", json!({"path": damaged.to_string_lossy()})).unwrap_err();
+    let e = app.run("app.openLibrary", json!({"path": damaged_library(&dir)})).unwrap_err();
     assert!(e.contains(localphoto_catalog::journal::SNAPSHOT) && !e.contains("reopening"), "{e}");
     assert!(app.session.library.as_ref().unwrap().dir.ends_with("lib"), "the current library stays");
     assert_eq!((app.session.unsaved_sidecars(), app.session.target_album.map(|a| a.0)), (1, Some(album)));
@@ -302,6 +307,38 @@ fn a_file_chosen_for_the_last_library_is_not_given_to_a_photo_of_this_one() {
     assert_eq!(source(&app), before);
     let said = app.ui.toast.as_ref().map(|(text, _, _)| text.clone()).unwrap_or_default();
     assert!(said.contains("Another library was opened"), "{said:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Another photo is selected while the dialog is up, and another library that doesn't open is tried: the file is for the
+/// photo it was asked for.
+#[test]
+fn a_file_chosen_goes_to_the_photo_it_was_asked_for() {
+    let dir = temp("locate-asked");
+    let (mut app, asked) = crate::tests_recheck::app_with_stale_photo(&dir);
+    let img = localphoto_raster::Rgba8::from_fn(16, 12, |x, y| [(y * 9) as u8, (x * 11) as u8, 200, 255]);
+    let o = localphoto_engine::export::ExportOptions { format: localphoto_engine::export::ExportFormat::Png, ..Default::default() };
+    std::fs::write(dir.join("files/two.png"), localphoto_engine::export::encode_image(&img, &o).unwrap()).unwrap();
+    let r = app.session.execute("library.import", &json!({"paths": [dir.join("files/two.png").to_string_lossy()]})).unwrap();
+    let other = localphoto_catalog::PhotoId(r["imported"][0].as_u64().unwrap());
+    let moved = dir.join("moved.png");
+    std::fs::copy(dir.join("files/one.png"), &moved).unwrap();
+    app.run("library.select", json!({"ids": [asked.0], "active": asked.0})).unwrap();
+    let (answer, chosen) = std::sync::mpsc::channel();
+    let mut chosen = Some(chosen);
+    app.services.picker = Some(Box::new(move |_| chosen.take().ok_or_else(|| "asked twice".to_string())));
+    app.run("photo.locate", json!({})).unwrap();
+    app.run("app.openLibrary", json!({"path": damaged_library(&dir)})).unwrap_err();
+    app.run("library.select", json!({"ids": [other.0], "active": other.0})).unwrap();
+    answer.send(vec![moved.to_string_lossy().into_owned()]).unwrap();
+    app.ui.toast = None;
+    crate::pick::poll(&mut app, &egui::Context::default());
+    let is_at = |id: localphoto_catalog::PhotoId, file: &std::path::Path| {
+        matches!(&app.session.catalog.photo(id).unwrap().source, localphoto_catalog::Source::File { path } if std::path::Path::new(path) == file)
+    };
+    assert!(is_at(asked, &moved), "{:?}", app.ui.toast);
+    assert!(is_at(other, &dir.join("files/two.png")), "the one selected by then");
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -1866,25 +1866,28 @@ pub fn run_ui_command(app: &mut LocalPhotoApp, id: &str, p: &Value) -> Option<Re
             r
         }
         "photo.locate" => {
-            // the dialog's answer is for a photo of the library it was asked in
+            // the dialog's answer is for the photo it was asked for, in the library it was asked in
             let library = app.session.library_generation();
             if p.get("library").and_then(Value::as_u64).is_some_and(|asked| asked != library) {
                 return Some(Err(crate::i18n::tr("Another library was opened since the file was asked for: nothing was relinked").to_string()));
             }
-            let Some(id) = app.session.active() else { return Some(Err("no photo selected".into())) };
+            let Some(id) = p.get("id").and_then(Value::as_u64).or_else(|| app.session.active().map(|id| id.0)) else {
+                return Some(Err("no photo selected".into()));
+            };
             let path = match p.get("path").and_then(Value::as_str) {
                 Some(x) => Some(x.to_string()),
                 None => {
                     let req =
                         PickRequest::file(crate::i18n::tr("Locate Missing File…"), crate::i18n::tr("Photos"), localphoto_engine::import::EXTENSIONS);
-                    match crate::pick::ask(app, "photo.locate", &json!({"library": library}), "path", req, |s| s.pick_files.as_mut().map(|f| f())) {
+                    let asked = json!({"id": id, "library": library});
+                    match crate::pick::ask(app, "photo.locate", &asked, "path", req, |s| s.pick_files.as_mut().map(|f| f())) {
                         Picked::Now(v) => v.into_iter().next(),
                         Picked::Later | Picked::Unavailable => None,
                     }
                 }
             };
             match path {
-                Some(path) => app.run("photo.relink", json!({"id": id.0, "path": path})),
+                Some(path) => app.run("photo.relink", json!({"id": id, "path": path})),
                 None => Ok(Value::Null),
             }
         }

@@ -69,8 +69,9 @@ pub fn default_dir() -> Option<PathBuf> {
 
 /// What a library being closed leaves in the session by the numbers of its photos and albums, and in no file
 /// ([`Session::left_behind`]).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LeftBehind {
+    generation: u64,
     sidecars: std::collections::BTreeSet<localphoto_catalog::PhotoId>,
     target_album: Option<localphoto_catalog::AlbumId>,
 }
@@ -761,11 +762,13 @@ impl Session {
     /// What opening a library forgets and [`Session::take_back`] gives back, for one that is closed to open another
     /// and has to be opened again.
     pub fn left_behind(&self) -> LeftBehind {
-        LeftBehind { sidecars: self.unsaved_sidecars.clone(), target_album: self.target_album }
+        LeftBehind { generation: self.library_generation, sidecars: self.unsaved_sidecars.clone(), target_album: self.target_album }
     }
 
-    /// The library `left` came from is open again: its XMP sidecars wait as before, and its target album is the target.
+    /// The library `left` came from is open again: its XMP sidecars wait as before, its target album is the target, and
+    /// what was asked in it can still be answered (it is the same [`Session::library_generation`]).
     pub fn take_back(&mut self, mut left: LeftBehind) {
+        self.library_generation = left.generation;
         self.unsaved_sidecars.append(&mut left.sidecars);
         self.target_album = left.target_album;
     }
