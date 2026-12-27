@@ -885,6 +885,10 @@ impl Session {
         let owners = StemOwners::among(&self.catalog, &ids);
         for id in ids {
             if self.catalog.photo(id).is_some_and(|p| file_path(p).is_some() && p.copy_of.is_none()) {
+                if self.defer_sidecars {
+                    self.unsaved_sidecars.insert(id);
+                    continue;
+                }
                 match self.save_sidecar_with(id, &owners) {
                     Ok(_) => {
                         self.unsaved_sidecars.remove(&id);
@@ -945,7 +949,7 @@ impl Session {
 mod tests {
     #[test]
     fn sidecars_are_written_only_beside_an_existing_original() {
-        let dir = std::env::temp_dir().join(format!("localphoto-sidecar-local-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-sidecar-local");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("IMG_1.jpg"), b"original").unwrap();

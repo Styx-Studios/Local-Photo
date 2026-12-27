@@ -675,14 +675,9 @@ pub(crate) fn read_settings(dir: &Path) -> Settings {
     read_capped(&dir.join("settings.json"), 4096).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-/// Write a file next to its final name and rename it into place.
+/// Replace a small file, on the disk before it takes the place of the old one.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let part = path.with_extension("part");
-    std::fs::write(&part, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))?;
-    std::fs::rename(&part, path).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        format!("could not write {}: {e}", path.display())
-    })
+    localphoto_catalog::safe_file::write_atomic(path, bytes).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 pub(crate) fn write_settings(dir: &Path, st: &Settings) -> Result<(), String> {
@@ -1649,7 +1644,7 @@ mod gpu_tests {
 
     /// A folder of the test's own: the card's set-up leaves its marker beside the model.
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lc-engine-gpu-{}-{name}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("lc-engine-gpu-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

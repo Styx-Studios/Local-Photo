@@ -59,13 +59,12 @@ pub fn is_library(dir: &Path) -> bool {
 }
 
 /// The default library location: `$LOCALPHOTO_LIBRARY` if set, else `~/Pictures/Local Photo Library`
-/// (`%USERPROFILE%\Pictures\Local Photo Library` on Windows).
+/// (`%USERPROFILE%\Pictures\Local Photo Library` on Windows; see [`crate::host::home_dir`]).
 pub fn default_dir() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("LOCALPHOTO_LIBRARY").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    let home = if cfg!(windows) { std::env::var_os("USERPROFILE") } else { std::env::var_os("HOME") }?;
-    Some(PathBuf::from(home).join("Pictures").join(DEFAULT_NAME))
+    Some(crate::host::home_dir()?.join("Pictures").join(DEFAULT_NAME))
 }
 
 pub struct Library {
@@ -694,6 +693,19 @@ impl Session {
         ops.or(presets).map(|why| (n, why))
     }
 
+    /// Write what is only in memory when there is no time for a snapshot (the system's session ends): an adjustment
+    /// being dragged becomes its undo step, then the queued changes and the view. Harmless when repeated.
+    pub fn save_for_session_end(&mut self) -> Result<()> {
+        let ended = if self.interaction.is_some() {
+            self.execute_fn("develop.endInteraction", |s| s.end_interaction().map(|()| serde_json::Value::Null)).map(drop)
+        } else {
+            Ok(())
+        };
+        let persisted = self.persist();
+        self.save_view();
+        persisted.and(ended)
+    }
+
     /// Flush everything and write a snapshot (on quit). Ends an open interaction first.
     ///
     /// The snapshot is written even when appending the queued ops fails: it is a fresh file
@@ -874,7 +886,7 @@ mod resolve_tests {
     /// the file); it opens the library that file belongs to.
     #[test]
     fn a_librarys_own_file_opens_its_folder_and_any_other_file_is_a_clear_error() {
-        let dir = std::env::temp_dir().join(format!("lc-resolve-lib-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-resolve-lib");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Session::new().with_fs();
@@ -900,7 +912,7 @@ mod resolve_tests {
     /// `check_library` refuses what `open_library` would, without touching the open library.
     #[test]
     fn check_library_refuses_locked_libraries_files_and_lightroom_catalogs() {
-        let dir = std::env::temp_dir().join(format!("lc-check-lib-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-check-lib");
         let _ = std::fs::remove_dir_all(&dir);
         let (a, b) = (dir.join("a"), dir.join("b"));
         std::fs::create_dir_all(&b).unwrap();

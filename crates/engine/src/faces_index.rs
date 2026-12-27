@@ -214,9 +214,7 @@ impl Index {
             for (k, e) in &self.entries {
                 buf.extend(self.record(k, e));
             }
-            let part = path.with_extension("part");
-            std::fs::write(&part, &buf)?;
-            std::fs::rename(&part, &path)?;
+            localphoto_catalog::safe_file::write_atomic(&path, &buf)?;
             self.file_matches = true;
             self.rewrite = false;
         }
@@ -367,9 +365,7 @@ impl Scanned {
         } else {
             let mut buf = self.header();
             buf.extend(self.set.iter().flat_map(|id| id.to_le_bytes()));
-            let part = path.with_extension("part");
-            std::fs::write(&part, &buf)?;
-            std::fs::rename(&part, &path)?;
+            localphoto_catalog::safe_file::write_atomic(&path, &buf)?;
             self.file_matches = true;
             self.rewrite = false;
         }
@@ -393,7 +389,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("lc-faceindex-{name}-{}.bin", std::process::id()))
+        localphoto_testkit::scratch(&format!("lc-faceindex-{name}.bin"))
     }
 
     #[test]
@@ -475,7 +471,7 @@ mod tests {
     /// they don't come back at the next launch (issue #1524).
     #[test]
     fn a_forgotten_photo_stays_forgotten_after_reloading() {
-        let dir = std::env::temp_dir().join(format!("lc-faces-forget-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-faces-forget");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (emb, scan) = (dir.join("face-embeddings.bin"), dir.join("face-scanned.bin"));
@@ -512,7 +508,7 @@ mod tests {
     /// (issue #2129).
     #[test]
     fn records_appended_after_a_torn_tail_stay_aligned() {
-        let dir = std::env::temp_dir().join(format!("lc-faces-torn-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-faces-torn");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (emb, scan) = (dir.join("face-embeddings.bin"), dir.join("face-scanned.bin"));

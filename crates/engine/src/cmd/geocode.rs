@@ -277,11 +277,7 @@ mod download {
         // each file is written whole beside its place and renamed over it, the cities list last: what marks the place
         // names as present is never a half-written file
         let write = |name: &str, data: &[u8]| {
-            let tmp = dir.join(format!("{name}.tmp"));
-            std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, dir.join(name))).map_err(|e| {
-                let _ = std::fs::remove_file(&tmp);
-                other(format!("could not save {name}: {e}"))
-            })
+            localphoto_catalog::safe_file::write_atomic(&dir.join(name), data).map_err(|e| other(format!("could not save {name}: {e}")))
         };
         write(GEONAMES_FILES[1], &states)?;
         write(GEONAMES_FILES[2], &countries)?;
@@ -376,7 +372,7 @@ mod tests {
                           2643743\tLondon\tLondon\t\t51.50853\t-0.12574\tP\tPPLC\tGB\t\tENG\t\t\t\t8961989\t\t25\tEurope/London\t2024-01-01\n";
 
     fn dataset(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("localphoto-geocode-cmd-{tag}-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch(&format!("localphoto-geocode-cmd-{tag}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(GEONAMES_FILES[0]), CITIES).unwrap();
@@ -459,7 +455,7 @@ mod tests {
         let e = s.execute("metadata.reverseGeocode", &json!({"ids": [ids[0].0]})).unwrap_err();
         assert!(e.to_string().contains("GPS"), "{e}");
         set_gps(&mut s, ids[0], Some((48.86, 2.34)), "");
-        let missing = std::env::temp_dir().join(format!("localphoto-geocode-none-{}", std::process::id()));
+        let missing = localphoto_testkit::scratch("localphoto-geocode-none");
         let e = s.execute("metadata.reverseGeocode", &json!({"ids": [ids[0].0], "dataset": missing})).unwrap_err();
         assert!(e.to_string().contains("download"), "{e}");
         let st = s.execute("metadata.placeNamesStatus", &json!({"dataset": missing})).unwrap();
@@ -561,7 +557,7 @@ mod tests {
         let mut s = Session::with_demo();
         let ids = s.visible_cloned();
         let base = serve();
-        let dir = std::env::temp_dir().join(format!("localphoto-geocode-dl-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-geocode-dl");
         let _ = std::fs::remove_dir_all(&dir);
 
         // something of the user's own in the folder, even under the staging folder's name, is never touched
@@ -609,7 +605,7 @@ mod tests {
         assert_eq!(ours.files[0].0, localphoto_geocode::GEONAMES_ZIP);
         let mut s = Session::with_demo();
         assert_eq!(s.place_names.source, ours, "a session starts with the built-in source");
-        let dir = std::env::temp_dir().join(format!("localphoto-geocode-base-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-geocode-base");
         for base in [json!("https://download.geonames.org/export/dump/"), json!("http://127.0.0.1:1/"), json!(7)] {
             let e = s.execute("metadata.downloadPlaceNames", &json!({"dataset": dir, "base": base})).unwrap_err();
             assert!(e.to_string().contains("own release"), "{e}");

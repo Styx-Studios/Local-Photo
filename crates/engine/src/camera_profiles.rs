@@ -115,9 +115,7 @@ pub fn save(profile: &CameraProfile, dir: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join(file_name(&profile.model));
     let json = serde_json::to_vec_pretty(profile).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+    localphoto_catalog::safe_file::write_atomic(&path, &json).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)
 }
 
@@ -256,7 +254,7 @@ mod tests {
 
     #[test]
     fn profiles_round_trip_and_reject_bad_files() {
-        let dir = std::env::temp_dir().join(format!("lc-camera-profiles-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-camera-profiles");
         let path = save(&profile(), &dir).unwrap();
         assert_eq!(path.file_name().unwrap(), "ILCE-7M4.json");
         assert_eq!(load(&path).unwrap(), profile());
@@ -299,7 +297,7 @@ mod tests {
 
     #[test]
     fn same_second_profile_replacement_changes_render_cache_key() {
-        let dir = std::env::temp_dir().join(format!("lc-camera-profile-cache-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-camera-profile-cache");
         let mut first = profile();
         first.model = "ILCE-7CR".into();
         let path = save(&first, &dir).unwrap();

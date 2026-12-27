@@ -39,6 +39,7 @@ pub mod files;
 mod focus_scan;
 pub mod fonts;
 pub mod guard;
+pub mod host;
 pub mod import;
 mod import_move;
 pub mod lens_profiles;
@@ -274,6 +275,9 @@ pub struct Session {
     /// Photos whose automatic XMP sidecar write failed (their folder offline, read-only or full), written again by
     /// [`Session::retry_unsaved_sidecars`] once their file is reachable.
     pub(crate) unsaved_sidecars: std::collections::BTreeSet<PhotoId>,
+    /// Automatic sidecar writes wait with the failed ones instead of being tried at once: the end of the system's
+    /// session saves the library first, and a photo's folder may be a share that doesn't answer.
+    pub defer_sidecars: bool,
     /// AI denoise: the model in use, the photos that have their picture and the work in progress.
     pub(crate) denoise: denoise::State,
     /// Where the host keeps face models (one folder each); `None` where there is no file system (the web).
@@ -464,6 +468,7 @@ impl Session {
             skip_auto_write: false,
             reload_tickets: Default::default(),
             unsaved_sidecars: Default::default(),
+            defer_sidecars: false,
             denoise: Default::default(),
             face_models_dir: None,
             face_downloads: Default::default(),
