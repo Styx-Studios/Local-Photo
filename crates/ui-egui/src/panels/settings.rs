@@ -610,6 +610,13 @@ pub(crate) fn save_open_fields(app: &mut LocalPhotoApp, ctx: &egui::Context) {
     }
 }
 
+/// Forget what is typed in them, without saving it.
+pub(crate) fn forget_open_fields(ctx: &egui::Context) {
+    for key in ["copyright", "creator", "album"] {
+        ctx.data_mut(|d| d.remove::<String>(import_text_id(key)));
+    }
+}
+
 // --------------------------------------------------------------------------------- Performance
 
 fn performance_tab(app: &mut LocalPhotoApp, ui: &mut egui::Ui, t: &Tokens) {
@@ -1314,6 +1321,10 @@ pub(crate) fn can_switch_library(app: &LocalPhotoApp) -> Result<(), String> {
     if app.import.is_some() || app.scan.is_some() {
         return Err("wait for the import to finish before switching libraries".into());
     }
+    // It ends by adding a photo and stacking it with its sources, which it knows by their numbers.
+    if app.merge.final_task.is_some() || !app.merge.batch.is_empty() {
+        return Err("wait for the merge to finish before switching libraries".into());
+    }
     Ok(())
 }
 
@@ -1370,6 +1381,14 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
     // the library being left goes in the list too (also when it was opened at launch)
     let previous_dir = app.session.library.as_ref().filter(|l| l.on_disk).map(|l| l.dir.clone());
     let previous = previous_dir.as_ref().map(|d| d.to_string_lossy().into_owned());
+    // What is typed in an open field is for the photos of the library being left; and so are the XMP sidecars that
+    // wait, which get a last chance.
+    app.save_open_fields();
+    app.session.retry_unsaved_sidecars();
+    let unwritten = app.session.unsaved_sidecars();
+    if unwritten > 0 {
+        log::warn!("the library is closed with {unwritten} XMP sidecars to write");
+    }
     app.session.close_library().map_err(|e| e.to_string())?;
     let opened = app.session.open_library(&dir, false).map(|_| ()).map_err(|e| format!("{path}: {e}"));
     app.lightroom_last = None;
@@ -1385,11 +1404,7 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
             Err(e) => Err(format!("{err}; reopening the previous library {} failed too: {e}", prev.display())),
         };
     }
-    // Photo IDs are local to a catalog: pins cannot follow them into another library (a refused
-    // or failed switch reopens the same catalog, so its pins stay).
-    app.ui.reference = None;
-    app.ui.compare = None;
-    app.ui.brief_info = crate::state::BriefInfo::default();
+    forget_the_last_library(app);
     if app.ui.view == crate::state::ViewMode::Reference {
         app.ui.view = crate::state::ViewMode::PhotoGrid;
     }
@@ -1399,6 +1414,38 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
     }
     remember_library(&mut app.ui.settings.recent_libraries, &path);
     Ok(json!({"path": path, "name": library_name(&dir), "photos": app.session.catalog.len()}))
+}
+
+/// Forget what the interface keeps about photos, faces and albums of the library just left. They are numbered per
+/// library, so in this one the same numbers are others (a refused or failed switch reopens the same catalog, and
+/// everything stays). What the engine keeps is forgotten as it opens a library.
+fn forget_the_last_library(app: &mut LocalPhotoApp) {
+    app.forget_open_fields();
+    if app.ui.dialog.as_ref().is_some_and(crate::state::Dialog::names_items) {
+        app.ui.dialog = None;
+    }
+    let ui = &mut app.ui;
+    ui.reference = None;
+    ui.compare = None;
+    ui.brief_info = crate::state::BriefInfo::default();
+    ui.person_from = None;
+    ui.dismissed_faces.clear();
+    ui.unnamed_selected.clear();
+    ui.unnamed_name.clear();
+    ui.unnamed_anchor = None;
+    ui.external_edits.clear();
+    ui.detail_due = None;
+    ui.describe = None;
+    ui.dragging_photos = None;
+    ui.dragging_album = None;
+    ui.reveal_album = None;
+    ui.grading_hidden = None;
+    ui.selected_guide = None;
+    // A stroke or a handle half way: its release would draw on the photo shown now.
+    app.gesture = None;
+    app.brush_live = None;
+    app.loupe_shown = None;
+    app.window_refused = None;
 }
 
 /// Put `path` first in the recent list, without duplicates, capped at [`RECENT_LIBRARIES`].

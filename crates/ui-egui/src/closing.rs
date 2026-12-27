@@ -112,6 +112,17 @@ impl LocalPhotoApp {
         crate::panels::settings::save_open_fields(self, &ctx);
     }
 
+    /// Forgets the text of those fields, and of a face's name, and takes the keyboard off them: the items they are for
+    /// are gone.
+    pub(crate) fn forget_open_fields(&mut self) {
+        self.ui.renaming_mask = None;
+        self.ui.name_edit = None;
+        let Some(ctx) = &self.closing.ctx else { return };
+        crate::panels::right::forget_open_fields(ctx);
+        crate::panels::settings::forget_open_fields(ctx);
+        ctx.memory_mut(egui::Memory::stop_text_input);
+    }
+
     /// The session ends and nobody will answer a question: the text of an open field, the adjustment being
     /// dragged and the view go to the library, `save_preferences` writes the preferences, and the XMP sidecars
     /// that wait come last. Runs inside the system's message: no dialog, no thread to wait for. The library comes

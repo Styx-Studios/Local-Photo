@@ -511,6 +511,30 @@ fn a_library_open_elsewhere_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Photos and albums are numbered per library: the next one has the same numbers for others.
+#[test]
+fn nothing_that_names_a_photo_by_its_number_reaches_the_next_library() {
+    let dir = temp_dir("numbers");
+    drop(open(&dir.join("second"), true));
+    let mut s = open(&dir.join("first"), true);
+    let id = s.selection.active.unwrap();
+    let other = s.visible_cloned().into_iter().find(|p| *p != id).unwrap();
+    s.execute("library.select", &json!({"ids": [other.0]})).unwrap();
+    let album = s.execute("album.create", &json!({"name": "Prints"})).unwrap()["id"].as_u64().unwrap();
+    s.execute("album.setTarget", &json!({"id": album})).unwrap();
+    s.before.insert(id, Default::default());
+    s.unsaved_sidecars.insert(id);
+    (s.active_mask, s.active_spot) = (Some(1), Some(0));
+    assert!(s.previous_active == Some(id) && s.target_album.is_some());
+    s.close_library().unwrap();
+    s.open_library(dir.join("second"), false).unwrap();
+    assert!(s.catalog.photo(id).is_some(), "the same number, another photo");
+    assert_eq!((s.previous_active, s.target_album, s.active_mask, s.active_spot), (None, None, None, None));
+    assert!(s.before.is_empty() && s.unsaved_sidecars() == 0 && s.undo.is_empty());
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A capture-time shift from an agent can't overflow or write a date no one can read back: a
 /// shift of more than 10,000 years is refused and nothing changes; an ordinary one still works.
 #[test]

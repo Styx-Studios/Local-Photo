@@ -481,6 +481,14 @@ impl Session {
         self.undo.clear();
         self.redo.clear();
         self.interaction = None;
+        // Photos and albums are numbered per library: whatever names one by its number would name another here.
+        self.previous_active = None;
+        self.active_mask = None;
+        self.active_spot = None;
+        self.target_album = None;
+        self.before.clear();
+        self.unsaved_sidecars.clear();
+        self.segmenter.library_changed();
         self.pending_log.clear();
         self.selection = Selection::default();
         self.source = LibrarySource::All;

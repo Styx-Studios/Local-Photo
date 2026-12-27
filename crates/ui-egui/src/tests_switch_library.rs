@@ -87,6 +87,86 @@ fn switching_libraries_restarts_the_brief_info_overlay() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Two libraries on disk with the demo photos, the first one open, and the number of its first photo, which is also
+/// a photo of the second.
+fn two_libraries(dir: &std::path::Path) -> (LocalPhotoApp, String, u64) {
+    let (first, second) = (dir.join("first"), dir.join("second"));
+    let mut session = localphoto_engine::Session::new().with_fs();
+    session.open_library(&second, true).unwrap();
+    let id = session.visible_cloned()[0];
+    session.close_library().unwrap();
+    session.open_library(&first, true).unwrap();
+    assert!(session.catalog.photo(id).is_some(), "both number their photos alike");
+    (LocalPhotoApp::new(session, Services { png: None, ..Default::default() }), second.to_string_lossy().into_owned(), id.0)
+}
+
+/// A title is being typed in one library when another opens, as a client of the control channel can open it.
+#[test]
+fn what_is_typed_stays_in_the_library_it_was_typed_in() {
+    const T: std::time::Duration = std::time::Duration::from_secs(120);
+    let dir = temp("switch-open-field");
+    let (mut app, second, id) = two_libraries(&dir);
+    app.run("library.select", json!({"ids": [id], "active": id})).unwrap();
+    (app.ui.view, app.ui.right) = (crate::state::ViewMode::Detail, crate::state::RightPanel::Info);
+    let mut h = crate::headless::Headless::new(app, [1300.0, 1900.0], 1.0);
+    let ask = |h: &mut crate::headless::Headless, method: &str, params: serde_json::Value| {
+        let r = h.request(method, params, T);
+        assert_eq!(r["ok"], true, "{method}: {r}");
+        assert!(h.settle(T));
+    };
+    let title = |h: &crate::headless::Headless| h.app.session.catalog.photo(localphoto_catalog::PhotoId(id)).unwrap().meta.title.clone();
+    let open = |h: &mut crate::headless::Headless, path: &str| {
+        ask(h, "engine.execute", json!({"command": "app.openLibrary", "params": {"path": path}}));
+        ask(h, "engine.execute", json!({"command": "library.select", "params": {"ids": [id], "active": id}}));
+    };
+    assert!(h.settle(T));
+    let demo = title(&h);
+    ask(&mut h, "ui.clickWidget", json!({"id": "field:title"}));
+    ask(&mut h, "ui.key", json!({"key": "A", "cmd": true}));
+    ask(&mut h, "ui.text", json!({"text": "Harbour"}));
+    assert_eq!(title(&h), demo, "still being typed");
+    open(&mut h, &second);
+    // The keyboard is nobody's now: neither this nor leaving the field writes on the photo of the same number.
+    ask(&mut h, "ui.text", json!({"text": " and more"}));
+    ask(&mut h, "ui.key", json!({"key": "Tab"}));
+    assert_eq!(title(&h), demo, "the other library's photo");
+    open(&mut h, &dir.join("first").to_string_lossy());
+    assert_eq!(title(&h), "Harbour", "saved where it was typed");
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Faces, albums, masks and questions the interface knows by a number of the library just left.
+#[test]
+fn switching_libraries_forgets_what_goes_by_a_number() {
+    use crate::state::{Dialog, MaskRename, NameEdit};
+    let dir = temp("switch-numbers");
+    let (mut app, second, id) = two_libraries(&dir);
+    app.ui.renaming_mask = Some(MaskRename { photo: localphoto_catalog::PhotoId(id), mask: 1, component: None, text: "Sky".into() });
+    app.ui.name_edit = Some(NameEdit { photo: id, text: "Ann".into(), ..Default::default() });
+    app.ui.person_from = Some((None, id));
+    app.ui.dismissed_faces.insert((id, 0));
+    app.ui.unnamed_selected.insert((id, 0));
+    app.ui.external_edits.push(id);
+    app.ui.dialog = Some(Dialog::RenameAlbum { id: 1, name: "Prints".into() });
+    app.gesture = Some(crate::panels::detail::Gesture::Spot { points: Vec::new() });
+    // A merge ends by stacking photos by number: the library waits for it.
+    app.merge.batch.push_back(vec![localphoto_catalog::PhotoId(id)]);
+    assert!(app.run("app.openLibrary", json!({"path": second})).unwrap_err().contains("merge"));
+    assert!(app.ui.name_edit.is_some() && app.ui.dialog.is_some(), "nothing changed");
+    app.merge.batch.clear();
+    app.run("app.openLibrary", json!({"path": second})).unwrap();
+    assert!(app.ui.renaming_mask.is_none() && app.ui.name_edit.is_none() && app.ui.person_from.is_none());
+    assert!(app.ui.dismissed_faces.is_empty() && app.ui.unnamed_selected.is_empty() && app.ui.external_edits.is_empty());
+    assert!(app.ui.dialog.is_none() && app.gesture.is_none());
+    // A dialog that names nothing of the library stays.
+    app.ui.dialog = Some(Dialog::About);
+    app.run("app.openLibrary", json!({"path": dir.join("first").to_string_lossy()})).unwrap();
+    assert_eq!(app.ui.dialog, Some(Dialog::About));
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn recent_submenu(app: &LocalPhotoApp) -> Vec<crate::menubar::MenuNode> {
     use crate::menubar::MenuNode;
     let bar = crate::menubar::menu_bar(app);

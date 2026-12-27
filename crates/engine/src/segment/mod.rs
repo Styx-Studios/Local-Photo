@@ -160,6 +160,16 @@ impl Segmenter {
     /// Whether this build can compute AI masks at all.
     pub const AVAILABLE: bool = cfg!(feature = "sam");
 
+    /// Another library is open: what was asked about a photo of the last one is not an answer for the photo of the
+    /// same number in this one. The worker goes on, and nobody hears it.
+    pub(crate) fn library_changed(&mut self) {
+        self.pending = None;
+        #[cfg(feature = "sam")]
+        {
+            self.results = std::sync::mpsc::channel();
+        }
+    }
+
     pub fn remote_endpoint(&self) -> Option<String> {
         #[cfg(feature = "sam")]
         return localphoto_segment::remote::configured();
@@ -727,6 +737,18 @@ mod tests {
         let polled = s.segment_poll();
         assert_eq!(polled.messages, vec![worker::GPU_FAILED.to_string()]);
         assert!(s.segment_poll().messages.is_empty(), "once");
+    }
+
+    #[cfg(feature = "sam")]
+    #[test]
+    fn an_answer_about_the_last_library_is_not_applied_in_the_next() {
+        let mut s = Session::with_demo();
+        let late = s.segmenter.results.0.clone();
+        let answer = || worker::Outcome { tag: Tag::Prepare, result: Err("late".into()), superseded: false, notice: None };
+        late.send(answer()).unwrap();
+        s.segmenter.library_changed();
+        assert!(late.send(answer()).is_err(), "nobody waits for it");
+        assert!(s.segment_poll().messages.is_empty());
     }
 
     fn seg_box(side: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> SegMask {

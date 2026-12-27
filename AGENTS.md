@@ -147,6 +147,11 @@ The text belongs to the item where the edit began, never to what is shown or sel
 the focus while its item changes calls `TextEditState::clear_undoer`, and a button that writes into a field calls
 `TextEditState::record_edit`.
 
+Photos, albums and faces are numbered per library. Opening another one saves the open fields first, then forgets whatever
+goes by a number: in the engine as it opens the library (`open_stores`), in the interface in `forget_the_last_library`
+(`panels/settings.rs`). A new field that holds such a number goes in one of the two, and background work that ends on
+photos by number carries its library, or keeps the library from being switched as a merge does.
+
 ## Build
 ```
 cargo build --locked          # debug

@@ -981,6 +981,13 @@ pub(crate) fn save_fields_left(app: &mut LocalPhotoApp, ctx: &egui::Context) {
     save_fields(app, ctx, |edit| edit.pass.saturating_add(1) < pass);
 }
 
+/// Forget the edits under way, without saving them.
+pub(crate) fn forget_open_fields(ctx: &egui::Context) {
+    for key in META_TEXT_KEYS.into_iter().chain(["gps"]) {
+        ctx.data_mut(|d| d.remove::<FieldEdit>(field_edit_id(key)));
+    }
+}
+
 fn save_fields(app: &mut LocalPhotoApp, ctx: &egui::Context, which: impl Fn(&FieldEdit) -> bool) {
     for key in META_TEXT_KEYS.into_iter().chain(["gps"]) {
         let id = field_edit_id(key);
