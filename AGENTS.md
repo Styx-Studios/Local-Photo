@@ -75,8 +75,8 @@ steps; `commands --search TEXT` filters the catalogue.
 The first line of every connection to `127.0.0.1:PORT` (`localphoto --control PORT`) is
 `{"id":0,"method":"auth","params":{"token":"…"}}`, with the token of the file the app names in its log
 (`docs/control-protocol.md`, Authentication); `localphoto-cli … --connect` does it by itself. A taken port, an unusable
-token and an unknown option stop either program with exit code 2, the app before its window; an option is named without
-its value, which may be a mistyped token (`control_args::unknown_option`). In the code:
+token and an unknown option stop either program with exit code 2, the app before its window, and so does a value the CLI
+can't read; an option is named without its value, which may be a mistyped token (`control_args::unknown_option`). In the code:
 - `LOCALPHOTO_CONTROL_TOKEN` leaves the environment before anything else of each `main` but, in the app, the answer to
   the OpenGL probe. That covers the programs the
   library crates start (`engine`, `gpu`, `ui-egui`); the ones `apps/localphoto` starts also go through

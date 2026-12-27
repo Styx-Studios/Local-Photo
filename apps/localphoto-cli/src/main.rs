@@ -312,7 +312,7 @@ fn calibrate(args: &[String]) -> Result<(), Fail> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--max" => max = take_value(args, &mut i, "--max")?.parse().map_err(|_| "--max needs a number".to_string())?,
+            "--max" => max = take_number(args, &mut i, "--max", "a number")?,
             "--out" => out = Some(take_value(args, &mut i, "--out")?.into()),
             "--" => {
                 inputs.extend(args[i + 1..].iter().cloned());
@@ -324,7 +324,7 @@ fn calibrate(args: &[String]) -> Result<(), Fail> {
         i += 1;
     }
     if inputs.is_empty() {
-        return Err("calibrate needs folders or raw files".into());
+        return Err(Fail::Usage("calibrate needs folders or raw files".into()));
     }
     let mut files = Vec::new();
     for input in &inputs {
@@ -481,7 +481,7 @@ fn merge(args: &[String]) -> Result<(), Fail> {
         Some("panorama" | "pano") => "merge.panorama",
         Some("hdr-panorama") => "merge.hdrPanorama",
         Some("hdr-batch") => "merge.hdrBatch",
-        _ => return Err("merge: expected hdr, panorama, hdr-panorama or hdr-batch".into()),
+        _ => return Err(Fail::Usage("merge: expected hdr, panorama, hdr-panorama or hdr-batch".into())),
     };
     let mut p = serde_json::Map::new();
     let mut files = Vec::new();
@@ -495,13 +495,13 @@ fn merge(args: &[String]) -> Result<(), Fail> {
                 p.insert("align".into(), json!(false));
             }
             "--bracket" => {
-                p.insert("bracket".into(), json!(take_value(args, &mut i, "--bracket")?.parse::<u64>().map_err(|e| e.to_string())?));
+                p.insert("bracket".into(), json!(take_number::<u64>(args, &mut i, "--bracket", "a number")?));
             }
             "--projection" => {
                 p.insert("projection".into(), json!(take_value(args, &mut i, "--projection")?));
             }
             "--boundary-warp" => {
-                p.insert("boundaryWarp".into(), json!(take_value(args, &mut i, "--boundary-warp")?.parse::<f64>().map_err(|e| e.to_string())?));
+                p.insert("boundaryWarp".into(), json!(take_number::<f64>(args, &mut i, "--boundary-warp", "a number")?));
             }
             "--auto-crop" => {
                 p.insert("autoCrop".into(), json!(true));
@@ -558,7 +558,7 @@ fn synth_merge(args: &[String]) -> Result<(), Fail> {
         }
         i += 1;
     }
-    let dir = dir.ok_or("synth-merge needs -o DIR")?;
+    let dir = dir.ok_or_else(|| Fail::Usage("synth-merge needs -o DIR".into()))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut written = Vec::new();
     match kind {
@@ -583,7 +583,7 @@ fn synth_merge(args: &[String]) -> Result<(), Fail> {
                 written.push(p);
             }
         }
-        _ => return Err("synth-merge: expected hdr or panorama".into()),
+        _ => return Err(Fail::Usage("synth-merge: expected hdr or panorama".into())),
     }
     for p in written {
         println!("{}", p.display());
@@ -767,6 +767,16 @@ fn take_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a s
     args.get(*i).map(String::as_str).ok_or_else(|| Fail::Usage(format!("{flag} needs a value")))
 }
 
+/// The error for an option whose value can't be read. It says what goes there, not what was given: that may be anything
+/// that landed one place too far.
+fn expects(flag: &str, what: &str) -> Fail {
+    Fail::Usage(format!("{flag} expects {what}"))
+}
+
+fn take_number<N: std::str::FromStr>(args: &[String], i: &mut usize, flag: &str, what: &str) -> Result<N, Fail> {
+    take_value(args, i, flag)?.parse().map_err(|_| expects(flag, what))
+}
+
 /// What `render --settings FILE` applies: a partial develop-settings object, or the one preset of
 /// a preset file (`.lcpreset` from `preset.export`, XMP), applied as the app applies it. Merging a
 /// `.lcpreset` as settings dropped its wrapper and applied nothing (#1730).
@@ -811,18 +821,16 @@ fn render(args: &[String]) -> Result<(), Fail> {
         match args[i].as_str() {
             "-o" | "--output" => output = Some(take_value(args, &mut i, "-o")?.to_string()),
             "--set" => {
-                let kv = take_value(args, &mut i, "--set")?;
-                let (k, v) = kv.split_once('=').ok_or_else(|| format!("--set expects control=value, got `{kv}`"))?;
-                let v: f64 = v.trim().parse().map_err(|_| format!("--set {k}: `{v}` is not a number"))?;
+                let (k, v) = take_value(args, &mut i, "--set")?.split_once('=').ok_or_else(|| expects("--set", "control=value"))?;
+                let v: f64 = v.trim().parse().map_err(|_| expects("--set", "a number after `=`"))?;
                 values.insert(k.trim().to_string(), json!(v));
             }
             "--settings" => settings = Some(read_settings(take_value(args, &mut i, "--settings")?)?),
             "--preset" => preset = Some(take_value(args, &mut i, "--preset")?.to_string()),
-            "--size" => size = Some(take_value(args, &mut i, "--size")?.parse().map_err(|_| "--size expects a number")?),
-            "--quality" => quality = take_value(args, &mut i, "--quality")?.parse().map_err(|_| "--quality expects 1..100")?,
+            "--size" => size = Some(take_number(args, &mut i, "--size", "a number")?),
+            "--quality" => quality = take_number(args, &mut i, "--quality", "1..100")?,
             "--opt" => {
-                let kv = take_value(args, &mut i, "--opt")?;
-                let (k, v) = kv.split_once('=').ok_or_else(|| format!("--opt expects key=value, got `{kv}`"))?;
+                let (k, v) = take_value(args, &mut i, "--opt")?.split_once('=').ok_or_else(|| expects("--opt", "key=value"))?;
                 opts.insert(k.trim().to_string(), serde_json::from_str(v).unwrap_or_else(|_| json!(v)));
             }
             "--" if input.is_none() => input = Some(take_value(args, &mut i, "--")?.to_string()),
@@ -832,8 +840,8 @@ fn render(args: &[String]) -> Result<(), Fail> {
         }
         i += 1;
     }
-    let input = input.ok_or("render: missing input file")?;
-    let output = output.ok_or("render: missing -o OUTPUT")?;
+    let input = input.ok_or_else(|| Fail::Usage("render: missing input file".into()))?;
+    let output = output.ok_or_else(|| Fail::Usage("render: missing -o OUTPUT".into()))?;
     let mut s = Session::new().with_fs().with_default_denoise_models().with_system_clock();
     let abs = expand_paths(std::slice::from_ref(&input));
     let r = s.execute("library.import", &json!({"paths": abs})).map_err(|e| e.to_string())?;
@@ -912,11 +920,11 @@ fn snapshot(args: &[String]) -> Result<(), Fail> {
             "--script" => script = Some(take_value(args, &mut i, "--script")?.to_string()),
             "-o" | "--output" => output = Some(take_value(args, &mut i, "-o")?.to_string()),
             "--size" => {
-                let v = take_value(args, &mut i, "--size")?;
-                let (w, h) = v.split_once(['x', 'X']).ok_or("--size expects WxH, e.g. 1600x1000")?;
-                size = [w.trim().parse().map_err(|_| "--size: bad width")?, h.trim().parse().map_err(|_| "--size: bad height")?];
+                let bad = || expects("--size", "WxH, e.g. 1600x1000");
+                let (w, h) = take_value(args, &mut i, "--size")?.split_once(['x', 'X']).ok_or_else(bad)?;
+                size = [w.trim().parse().map_err(|_| bad())?, h.trim().parse().map_err(|_| bad())?];
             }
-            "--scale" => scale = take_value(args, &mut i, "--scale")?.parse().map_err(|_| "--scale expects a number")?,
+            "--scale" => scale = take_number(args, &mut i, "--scale", "a number")?,
             "--" => {
                 files.extend(args[i + 1..].iter().cloned());
                 break;
@@ -927,9 +935,10 @@ fn snapshot(args: &[String]) -> Result<(), Fail> {
         i += 1;
     }
     if script.is_none() && output.is_none() {
-        return Err("snapshot: give -o OUT.png and/or --script FILE".into());
+        return Err(Fail::Usage("snapshot: give -o OUT.png and/or --script FILE".into()));
     }
-    localphoto_ui_egui::headless::viewport_pixels(size, scale).map_err(|e| format!("snapshot: bad --size/--scale: {e}"))?;
+    localphoto_ui_egui::headless::viewport_pixels(size, scale)
+        .map_err(|e| Fail::Usage(format!("snapshot: bad --size/--scale: {e}")))?;
     let t0 = Instant::now();
     let mut session = match &library {
         Some(dir) => {
@@ -1159,12 +1168,9 @@ fn denoise_serve(args: &[String]) -> Result<(), Fail> {
             "--token-env" => token_env = take_value(args, &mut i, "--token-env")?.to_string(),
             listen::ALL_INTERFACES_FLAG => all_interfaces = true,
             "--run-on" => {
-                let v = take_value(args, &mut i, "--run-on")?;
-                run_on = RunOn::parse(v).ok_or_else(|| format!("--run-on expects auto, gpu or cpu, not `{v}`"))?;
+                run_on = RunOn::parse(take_value(args, &mut i, "--run-on")?).ok_or_else(|| expects("--run-on", "auto, gpu or cpu"))?;
             }
-            "--max-connections" => {
-                max_connections = take_value(args, &mut i, "--max-connections")?.parse().map_err(|_| "--max-connections expects a number")?
-            }
+            "--max-connections" => max_connections = take_number(args, &mut i, "--max-connections", "a number")?,
             a if a.starts_with('-') => return Err(unknown_option(a)),
             _ => return Err(unexpected_argument(i)),
         }
