@@ -152,8 +152,7 @@ fn is_left_over(tmp: &Path) -> bool {
     const WRITTEN_JUST_NOW: Duration = Duration::from_secs(60);
     let Ok(file) = OpenOptions::new().write(true).open(tmp) else { return false };
     // The age is asked of the name after the lock: another process may have removed that file and made its own.
-    file.try_lock().is_ok()
-        && fs::metadata(tmp).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > WRITTEN_JUST_NOW))
+    file.try_lock().is_ok() && fs::metadata(tmp).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > WRITTEN_JUST_NOW))
 }
 
 /// Write a temp file next to `path` with what `fill` writes, synced to disk when `sync`. On

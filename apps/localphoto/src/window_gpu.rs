@@ -251,11 +251,7 @@ pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
         named(remembered),
         named(failed)
     ));
-    let chosen = if cfg!(windows) {
-        pick_probed(&order, &mut problems, files, record)
-    } else {
-        Some((unprobed(forced, remembered, &avoid), None))
-    };
+    let chosen = if cfg!(windows) { pick_probed(&order, &mut problems, files, record) } else { Some((unprobed(forced, remembered, &avoid), None)) };
     let (which, existing) = chosen.unwrap_or((WindowRenderer::Glow, None));
     let notice = user_notice(failed, forced, &problems, which);
     log::info!("window: renderer {} (order {names})", which.name());
