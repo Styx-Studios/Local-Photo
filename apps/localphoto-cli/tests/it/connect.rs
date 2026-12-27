@@ -16,7 +16,8 @@ use craft_mcp::control_auth::testing::TestTokenDir;
 use craft_mcp::control_auth::{AcceptLoop, AuthLimits, ChannelName, Gate, Token};
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_localphoto-cli");
+use crate::program;
+
 const CHOSEN: &str = "a-token-the-user-chose-0123456789";
 
 fn channel() -> ChannelName {
@@ -126,7 +127,7 @@ fn all_of(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<S
 /// Run `args` as a user inside `tmp`, with `variable` as `LOCALPHOTO_CONTROL_TOKEN` and `stdin` as its
 /// whole standard input: whether it succeeded, its standard output and its standard error.
 fn cli(tmp: &TestTokenDir, variable: Option<&str>, args: &[&str], stdin: &str) -> (bool, String, String) {
-    let mut cmd = Command::new(BIN);
+    let mut cmd = program();
     tmp.isolate(&mut cmd, &channel());
     if let Some(value) = variable {
         cmd.env(channel().env_var(), value);
@@ -211,7 +212,7 @@ fn mcp_waits_for_an_app_that_is_not_running_yet() {
     let tmp = TestTokenDir::new("later").unwrap();
     // Nobody listens there until the server says it is waiting.
     let port = free_listener().local_addr().unwrap().port();
-    let mut cmd = Command::new(BIN);
+    let mut cmd = program();
     tmp.isolate(&mut cmd, &channel()).env(channel().env_var(), CHOSEN).args(["mcp", "--connect", &port.to_string()]);
     let mut server = Running::start(&mut cmd);
     let said = std::io::BufReader::new(server.0.stderr.take().unwrap());
@@ -269,7 +270,7 @@ fn a_token_that_cannot_be_used_ends_it_with_the_reason_on_standard_error_only() 
 fn an_argument_that_is_not_text_is_refused_without_being_repeated() {
     let tmp = TestTokenDir::new("not-text").unwrap();
     for args in [&["mcp", "--connect", "1", "--control-token"][..], &["run"], &[]] {
-        let mut cmd = Command::new(BIN);
+        let mut cmd = program();
         tmp.isolate(&mut cmd, &channel()).args(args).arg(not_text(CHOSEN)).current_dir(tmp.path());
         let (ok, stdout, stderr) = Running::start(&mut cmd).ends("");
         assert!(!stderr.contains(CHOSEN), "the value is repeated");
@@ -278,28 +279,65 @@ fn an_argument_that_is_not_text_is_refused_without_being_repeated() {
     }
 }
 
-/// A subcommand that doesn't take an option names it, never what follows its `=`: that may be a token.
+/// The exit code of the program with `args`, and all it said.
+fn refusal(args: &[&str]) -> (Option<i32>, String) {
+    let out = program().args(args).stdin(Stdio::null()).output().unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+}
+
+/// A subcommand that doesn't take an option names it, never what comes with it, however it is stuck to the
+/// name: that may be a token.
 #[test]
 fn an_unknown_option_is_named_without_its_value() {
-    let tmp = TestTokenDir::new("unknown").unwrap();
-    let option = format!("--control-token={CHOSEN}");
-    let mistyped = format!("--control-tokn={CHOSEN}");
-    for args in [
-        &[option.as_str()][..],
-        &["render", &option],
-        &["commands", &option],
-        &["merge", "hdr", &option],
-        &["synth-merge", "hdr", &option],
-        &["snapshot", &option],
-        &["calibrate", &option],
-        &["denoise-serve", &option],
-        &["mcp", &mistyped],
-        &["run", &mistyped, "ui.inspect"],
-    ] {
-        let (ok, stdout, stderr) = cli(&tmp, None, args, "");
-        let text = stdout + &stderr;
-        assert!(!text.contains(CHOSEN), "`{}` repeated the value", args[0]);
-        assert!(!ok, "{}", args[0]);
-        assert!(text.contains("`--control-tok"), "`{}` doesn't name the option: {text}", args[0]);
+    let with = |text: &str| format!("{text}{CHOSEN}");
+    // The token flags are taken out of `mcp` and `run` when they are spelled right.
+    let (right, mistyped) = (with("--control-token="), with("--control-tokn="));
+    // One argument, as a shell passes a quoted pair; and a separator the flag doesn't have.
+    let (quoted, colon, stuck) = (with("--control-token "), with("--control-token:"), with("--control-token"));
+    for (option, takes_tokens) in [(&right, false), (&mistyped, true), (&quoted, true), (&colon, true), (&stuck, true)] {
+        let mut lines: Vec<Vec<&str>> =
+            [&[][..], &["render"], &["commands"], &["controls"], &["merge", "hdr"], &["synth-merge", "hdr"], &["snapshot"], &["calibrate"]]
+                .iter()
+                .map(|before| [*before, &[option.as_str()]].concat())
+                .collect();
+        if cfg!(feature = "denoise") {
+            lines.push(vec!["denoise-serve", option]);
+        }
+        if takes_tokens {
+            lines.push(vec!["mcp", option]);
+            lines.push(vec!["run", option, "ui.inspect"]);
+            lines.push(vec!["run", "ui.inspect", option]);
+        }
+        for args in lines {
+            let (code, said) = refusal(&args);
+            assert!(!said.contains(CHOSEN), "`{}` repeated the value", args[0]);
+            assert_eq!(code, Some(2), "{}: {said}", args[0]);
+            assert!(said.contains("`--control-tok"), "`{}` doesn't name the option: {said}", args[0]);
+        }
     }
+}
+
+/// A token whose option was forgotten is an argument like any other: told by its place.
+#[test]
+fn an_argument_nobody_expects_is_told_by_its_place() {
+    for args in [&["commands", CHOSEN][..], &["controls", CHOSEN], &["synth-merge", "hdr", CHOSEN], &["render", "a.png", CHOSEN], &[CHOSEN]] {
+        let (code, said) = refusal(args);
+        assert!(!said.contains(CHOSEN), "`{}` repeated it", args[0]);
+        assert_eq!(code, Some(2), "{said}");
+        let place = format!("argument {} is not expected here", args.len());
+        assert!(args.len() == 1 || said.contains(&place), "{place}: {said}");
+    }
+}
+
+/// After `--` a name is a file's, also one that begins like an option.
+#[test]
+fn two_dashes_end_the_options() {
+    let missing = "--not-an-option-0123456789.png";
+    for args in [&["render", "-o", "out.png", "--", missing][..], &["calibrate", "--", missing], &["merge", "hdr", "--", missing]] {
+        let (code, said) = refusal(args);
+        assert_eq!(code, Some(1), "tried as a file: {said}");
+        assert!(!said.contains("unknown option"), "{said}");
+    }
+    let (code, said) = refusal(&["render", "-o", "out.png", missing]);
+    assert_eq!(code, Some(2), "{said}");
 }

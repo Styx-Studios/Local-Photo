@@ -27,6 +27,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use app_target::AppToken;
+use craft_mcp::control_auth::option_name;
 use localphoto_engine::Session;
 use localphoto_mcp::{Backend, DEFAULT_ADDR, Headless, Remote, Server, expand_paths};
 use serde_json::{Value, json};
@@ -131,6 +132,9 @@ USAGE:
       <config>/camera-profiles, or $LOCALPHOTO_CAMERA_PROFILES). Raws of a profiled model then
       take their colour from the profile and only their tone from their own JPEG.
   localphoto-cli --version | --help
+
+  `--` ends the options: what follows it is a file (for `run`, a command), whatever its name.
+  Exit code: 0 done, 1 it failed, 2 the command line can't be followed (nothing was started).
 ";
 
 #[cfg(feature = "dhat-heap")]
@@ -159,10 +163,38 @@ fn library_error(dir: &str, e: localphoto_engine::EngineError) -> String {
     }
 }
 
-/// The error for an option nobody takes: its name, up to the first `=`. What follows may be a secret,
-/// such as a `--control-token=…` given to a subcommand that doesn't take it.
-fn unknown_option(arg: &str) -> String {
-    format!("unknown option `{}`", arg.split_once('=').map_or(arg, |(name, _)| name))
+/// Why the program ends without having done what it was asked.
+#[derive(Debug)]
+enum Fail {
+    /// The command line itself is wrong, and nothing was started (exit code 2).
+    Usage(String),
+    /// What was asked failed (exit code 1).
+    Work(String),
+}
+
+impl From<String> for Fail {
+    fn from(why: String) -> Self {
+        Self::Work(why)
+    }
+}
+
+impl From<&str> for Fail {
+    fn from(why: &str) -> Self {
+        Self::Work(why.into())
+    }
+}
+
+/// The error for an option nobody takes: its name alone ([`option_name`]). What comes with it may be a
+/// secret, such as a `--control-token=…` given to a subcommand that doesn't take it.
+fn unknown_option(arg: &str) -> Fail {
+    Fail::Usage(format!("unknown option `{}`", option_name(arg)))
+}
+
+/// The error for an argument (`args[i]` of a subcommand) that is neither an option nor expected there:
+/// named by its place, since it may be a token whose option was forgotten.
+fn unexpected_argument(i: usize) -> Fail {
+    // Counted as the shell does, after the program's name and the subcommand.
+    Fail::Usage(format!("argument {} is not expected here", i + 2))
 }
 
 /// The arguments as text. The error names the first one that isn't by its place: `std::env::args`
@@ -170,6 +202,9 @@ fn unknown_option(arg: &str) -> String {
 fn text_args(args: impl Iterator<Item = OsString>) -> Result<Vec<String>, String> {
     args.enumerate().map(|(i, arg)| arg.into_string().map_err(|_| format!("argument {} is not valid Unicode text", i + 1))).collect()
 }
+
+/// The exit code for a command line that can't be followed.
+const BAD_USAGE: u8 = 2;
 
 fn main() -> ExitCode {
     // The control token's variable leaves the environment first thing, in every mode, so no process
@@ -188,6 +223,8 @@ fn main() -> ExitCode {
         // A constant name, never refused; `--connect` would then stop, saying why.
         Err(_) => None,
     };
+    // The person runs it: their settings folder, pictures and cards are its to use.
+    localphoto_engine::host::connect();
     // `--features dhat-heap`: count allocations; the profile is written when `_heap` drops
     // (LOCALPHOTO_DHAT_FILE, default dhat-heap.json).
     #[cfg(feature = "dhat-heap")]
@@ -207,7 +244,7 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(e) => {
             eprintln!("localphoto-cli: {e}");
-            return ExitCode::FAILURE;
+            return ExitCode::from(BAD_USAGE);
         }
     };
     let r = match args.first().map(String::as_str) {
@@ -229,12 +266,16 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             Ok(())
         }
-        Some(other) if other.starts_with("--") => Err(format!("{}\n\n{USAGE}", unknown_option(other))),
-        Some(other) => Err(format!("unknown subcommand `{other}`\n\n{USAGE}")),
+        Some(other) if other.starts_with('-') => Err(Fail::Usage(format!("unknown option `{}`\n\n{USAGE}", option_name(other)))),
+        Some(other) => Err(Fail::Usage(format!("unknown subcommand `{}`\n\n{USAGE}", option_name(other)))),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
+        Err(Fail::Usage(e)) => {
+            eprintln!("localphoto-cli: {e}");
+            ExitCode::from(BAD_USAGE)
+        }
+        Err(Fail::Work(e)) => {
             eprintln!("localphoto-cli: {e}");
             ExitCode::FAILURE
         }
@@ -264,7 +305,7 @@ fn raw_files(path: &Path, out: &mut Vec<std::path::PathBuf>, depth: usize) {
     }
 }
 
-fn calibrate(args: &[String]) -> Result<(), String> {
+fn calibrate(args: &[String]) -> Result<(), Fail> {
     let mut max = 300usize;
     let mut out: Option<std::path::PathBuf> = None;
     let mut inputs = Vec::new();
@@ -273,7 +314,11 @@ fn calibrate(args: &[String]) -> Result<(), String> {
         match args[i].as_str() {
             "--max" => max = take_value(args, &mut i, "--max")?.parse().map_err(|_| "--max needs a number".to_string())?,
             "--out" => out = Some(take_value(args, &mut i, "--out")?.into()),
-            a if a.starts_with("--") => return Err(unknown_option(a)),
+            "--" => {
+                inputs.extend(args[i + 1..].iter().cloned());
+                break;
+            }
+            a if a.starts_with('-') => return Err(unknown_option(a)),
             f => inputs.push(f.to_string()),
         }
         i += 1;
@@ -350,8 +395,8 @@ fn calibrate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), String> {
-    let (token, args) = AppToken::take(args, token_variable)?;
+fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), Fail> {
+    let (token, args) = AppToken::take(args, token_variable).map_err(Fail::Usage)?;
     let args = args.as_slice();
     let mut connect: Option<String> = None;
     let mut demo = false;
@@ -380,7 +425,11 @@ fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
             "--demo" => demo = true,
             "--compact" => compact = true,
             "--library" => library = Some(take_value(args, &mut i, "--library")?.to_string()),
-            a if a.starts_with("--") => return Err(unknown_option(a)),
+            "--" => {
+                files.extend(args[i + 1..].iter().cloned());
+                break;
+            }
+            a if a.starts_with('-') => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
         i += 1;
@@ -401,7 +450,7 @@ fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
             Box::new(Remote::new(reached.app))
         }
         None => {
-            token.refuse_headless()?;
+            token.refuse_headless().map_err(Fail::Usage)?;
             let mut h = match &library {
                 Some(dir) => {
                     let mut h = Headless::default();
@@ -423,10 +472,10 @@ fn mcp(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
     };
     eprintln!("localphoto-cli mcp: serving MCP on stdio ({})", backend.describe());
     let mut server = Server::new(backend).with_command_tools(!compact);
-    server.serve_stdio(std::io::stdout()).map_err(|e| e.to_string())
+    server.serve_stdio(std::io::stdout()).map_err(|e| Fail::Work(e.to_string()))
 }
 
-fn merge(args: &[String]) -> Result<(), String> {
+fn merge(args: &[String]) -> Result<(), Fail> {
     let cmd = match args.first().map(String::as_str) {
         Some("hdr") => "merge.hdr",
         Some("panorama" | "pano") => "merge.panorama",
@@ -468,7 +517,11 @@ fn merge(args: &[String]) -> Result<(), String> {
                 p.insert("previewPath".into(), json!(take_value(args, &mut i, "--preview")?));
                 p.insert("showOverlay".into(), json!(true));
             }
-            a if a.starts_with("--") => return Err(unknown_option(a)),
+            "--" => {
+                files.extend(args[i + 1..].iter().cloned());
+                break;
+            }
+            a if a.starts_with('-') => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
         i += 1;
@@ -493,14 +546,15 @@ fn merge(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn synth_merge(args: &[String]) -> Result<(), String> {
+fn synth_merge(args: &[String]) -> Result<(), Fail> {
     let kind = args.first().map(String::as_str).unwrap_or("");
     let mut dir = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--output" => dir = Some(take_value(args, &mut i, "-o")?.to_string()),
-            a => return Err(unknown_option(a)),
+            a if a.starts_with('-') => return Err(unknown_option(a)),
+            _ => return Err(unexpected_argument(i)),
         }
         i += 1;
     }
@@ -581,8 +635,8 @@ fn run_step(b: &mut dyn Backend, s: &Step) -> Result<Value, String> {
     if direct { b.call(&s.id, s.params.clone()) } else { b.call("engine.execute", json!({"command": s.id, "params": s.params})) }
 }
 
-fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> {
-    let (token, args) = AppToken::take(args, token_variable)?;
+fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), Fail> {
+    let (token, args) = AppToken::take(args, token_variable).map_err(Fail::Usage)?;
     let args = args.as_slice();
     let mut connect: Option<String> = None;
     let mut demo = false;
@@ -590,10 +644,12 @@ fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
     let mut imports = Vec::new();
     let mut script: Option<String> = None;
     let mut keep_going = false;
+    let mut options_ended = false;
     let mut i = 0;
     while i < args.len() && args[i].starts_with("--") {
         match args[i].as_str() {
             "--" => {
+                options_ended = true;
                 i += 1;
                 break;
             }
@@ -613,6 +669,10 @@ fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
             a => return Err(unknown_option(a)),
         }
         i += 1;
+    }
+    // An option after the first command would be read as another command, or as a parameter with its value.
+    if !options_ended && let Some(late) = args[i..].iter().find(|a| a.starts_with("--")) {
+        return Err(Fail::Usage(format!("option `{}` comes after a command: options go before the first one", option_name(late))));
     }
     let mut steps = parse_steps(&args[i..])?;
     if let Some(path) = &script {
@@ -658,7 +718,7 @@ fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
             Box::new(Remote::new(token.connect(&addr)?))
         }
         None => {
-            token.refuse_headless()?;
+            token.refuse_headless().map_err(Fail::Usage)?;
             let mut h = match &library {
                 Some(dir) => {
                     let mut h = Headless::default();
@@ -699,12 +759,12 @@ fn run(args: &[String], token_variable: Option<OsString>) -> Result<(), String> 
         }
     }
     drop(backend); // a library session is flushed here
-    if failed > 0 { Err(format!("{failed} command(s) failed")) } else { Ok(()) }
+    if failed > 0 { Err(format!("{failed} command(s) failed").into()) } else { Ok(()) }
 }
 
-fn take_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
+fn take_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, Fail> {
     *i += 1;
-    args.get(*i).map(String::as_str).ok_or_else(|| format!("{flag} needs a value"))
+    args.get(*i).map(String::as_str).ok_or_else(|| Fail::Usage(format!("{flag} needs a value")))
 }
 
 /// What `render --settings FILE` applies: a partial develop-settings object, or the one preset of
@@ -737,7 +797,7 @@ fn read_settings(p: &str) -> Result<SettingsFile, String> {
     }
 }
 
-fn render(args: &[String]) -> Result<(), String> {
+fn render(args: &[String]) -> Result<(), Fail> {
     let mut input = None;
     let mut output = None;
     let mut values = serde_json::Map::new();
@@ -765,9 +825,10 @@ fn render(args: &[String]) -> Result<(), String> {
                 let (k, v) = kv.split_once('=').ok_or_else(|| format!("--opt expects key=value, got `{kv}`"))?;
                 opts.insert(k.trim().to_string(), serde_json::from_str(v).unwrap_or_else(|_| json!(v)));
             }
+            "--" if input.is_none() => input = Some(take_value(args, &mut i, "--")?.to_string()),
             a if a.starts_with('-') => return Err(unknown_option(a)),
             f if input.is_none() => input = Some(f.to_string()),
-            f => return Err(format!("unexpected argument `{f}`")),
+            _ => return Err(unexpected_argument(i)),
         }
         i += 1;
     }
@@ -827,14 +888,14 @@ fn render(args: &[String]) -> Result<(), String> {
     eprintln!("localphoto-cli: wrote {output} ({}×{})", e.width, e.height);
     if let Some(photos) = after.run(&[json!({"path": output})], false) {
         if let Some(err) = photos.get("error").and_then(Value::as_str) {
-            return Err(format!("render: {output} was written, but {err}"));
+            return Err(format!("render: {output} was written, but {err}").into());
         }
         eprintln!("localphoto-cli: added to Apple Photos: {photos}");
     }
     Ok(())
 }
 
-fn snapshot(args: &[String]) -> Result<(), String> {
+fn snapshot(args: &[String]) -> Result<(), Fail> {
     use localphoto_ui_egui::headless::Headless;
     use std::time::{Duration, Instant};
     let mut library: Option<String> = None;
@@ -856,6 +917,10 @@ fn snapshot(args: &[String]) -> Result<(), String> {
                 size = [w.trim().parse().map_err(|_| "--size: bad width")?, h.trim().parse().map_err(|_| "--size: bad height")?];
             }
             "--scale" => scale = take_value(args, &mut i, "--scale")?.parse().map_err(|_| "--scale expects a number")?,
+            "--" => {
+                files.extend(args[i + 1..].iter().cloned());
+                break;
+            }
             a if a.starts_with('-') => return Err(unknown_option(a)),
             f => files.push(f.to_string()),
         }
@@ -952,10 +1017,10 @@ fn snapshot(args: &[String]) -> Result<(), String> {
                                 if let Some(o) = params.as_object_mut() {
                                     o.insert("path".into(), json!(p));
                                 } else {
-                                    return Err(format!("{script}:{}: ui.screenshot: `params` must be a JSON object", n + 1));
+                                    return Err(format!("{script}:{}: ui.screenshot: `params` must be a JSON object", n + 1).into());
                                 }
                             }
-                            None => return Err(format!("{script}:{}: ui.screenshot needs a `path` (or give -o)", n + 1)),
+                            None => return Err(format!("{script}:{}: ui.screenshot needs a `path` (or give -o)", n + 1).into()),
                         }
                     }
                     h.request(&method, params, timeout)
@@ -987,7 +1052,7 @@ fn snapshot(args: &[String]) -> Result<(), String> {
     if !wrote_output && let Some(path) = next_path(&mut shots) {
         let r = h.request("ui.screenshot", json!({"path": path}), timeout);
         if r["ok"] != true {
-            return Err(format!("screenshot failed: {}", r["error"]));
+            return Err(format!("screenshot failed: {}", r["error"]).into());
         }
         eprintln!("localphoto-cli snapshot: wrote {path} ({}×{})", r["result"]["width"], r["result"]["height"]);
     }
@@ -1001,19 +1066,21 @@ fn snapshot(args: &[String]) -> Result<(), String> {
         }
     }
     eprintln!("localphoto-cli snapshot: done in {:.2} s ({} frames)", t0.elapsed().as_secs_f64(), h.frames());
-    if failed > 0 { Err(format!("{failed} scripted request(s) failed")) } else { Ok(()) }
+    if failed > 0 { Err(format!("{failed} scripted request(s) failed").into()) } else { Ok(()) }
 }
 
-fn commands(args: &[String]) -> Result<(), String> {
+fn commands(args: &[String]) -> Result<(), Fail> {
     let mut search: Option<String> = None;
     let mut json = false;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
             "--json" => json = true,
-            "--search" => search = Some(it.next().ok_or("--search needs text")?.to_lowercase()),
-            other => return Err(unknown_option(other)),
+            "--search" => search = Some(take_value(args, &mut i, "--search")?.to_lowercase()),
+            a if a.starts_with('-') => return Err(unknown_option(a)),
+            _ => return Err(unexpected_argument(i)),
         }
+        i += 1;
     }
     let mut h = Headless::demo();
     let mut cmds = h.call("engine.commands", json!({}))?;
@@ -1045,7 +1112,10 @@ fn commands(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn controls(args: &[String]) -> Result<(), String> {
+fn controls(args: &[String]) -> Result<(), Fail> {
+    if let Some((i, a)) = args.iter().enumerate().find(|(_, a)| *a != "--json") {
+        return Err(if a.starts_with('-') { unknown_option(a) } else { unexpected_argument(i) });
+    }
     let mut s = Session::new();
     let v = s.execute("develop.controls", &json!({})).map_err(|e| e.to_string())?;
     let mut out = std::io::stdout().lock();
@@ -1070,7 +1140,7 @@ fn controls(args: &[String]) -> Result<(), String> {
 
 /// `denoise-serve`: the remote half of AI Denoise (`localphoto_denoise::remote`).
 #[cfg(feature = "denoise")]
-fn denoise_serve(args: &[String]) -> Result<(), String> {
+fn denoise_serve(args: &[String]) -> Result<(), Fail> {
     use localphoto_denoise::remote::{DEFAULT_PORT, ServerOptions, serve};
     use localphoto_engine::denoise::RunOn;
     let mut model: Option<String> = None;
@@ -1095,7 +1165,8 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
             "--max-connections" => {
                 max_connections = take_value(args, &mut i, "--max-connections")?.parse().map_err(|_| "--max-connections expects a number")?
             }
-            other => return Err(format!("denoise-serve: {}", unknown_option(other))),
+            a if a.starts_with('-') => return Err(unknown_option(a)),
+            _ => return Err(unexpected_argument(i)),
         }
         i += 1;
     }
@@ -1115,9 +1186,10 @@ fn denoise_serve(args: &[String]) -> Result<(), String> {
     }
     let opts = ServerOptions { token, max_connections, ..Default::default() };
     serve(listener, s.model, s.tile, s.device, s.run, opts, std::sync::Arc::new(|m: &str| eprintln!("localphoto-cli denoise-serve: {m}")))
+        .map_err(Fail::Work)
 }
 
 #[cfg(not(feature = "denoise"))]
-fn denoise_serve(_: &[String]) -> Result<(), String> {
+fn denoise_serve(_: &[String]) -> Result<(), Fail> {
     Err("denoise-serve: this build has no denoise support (build with the `denoise` feature)".into())
 }

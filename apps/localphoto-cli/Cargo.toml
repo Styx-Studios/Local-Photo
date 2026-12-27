@@ -31,6 +31,7 @@ dhat = { workspace = true, optional = true }
 [dev-dependencies]
 # Temporary token folders: no test touches the user's own.
 craft-mcp = { workspace = true, features = ["testing"] }
+localphoto-testkit = { workspace = true }
 
 [features]
 default = ["denoise"]
