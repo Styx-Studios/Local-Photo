@@ -572,6 +572,7 @@
   "Their files and XMP sidecars move on disk. Edit → Undo moves them back.": "Їхні файли та XMP-файли переміщуються на диску. Редагування → Скасувати поверне їх.",
   "Don't ask again": "Більше не питати",
   "Another library was opened since the photos were dropped: nothing was moved": "Після перетягування фото було відкрито іншу бібліотеку: нічого не переміщено",
+  "Another library was opened since the file was asked for: nothing was relinked": "Після запиту файлу було відкрито іншу бібліотеку: нічого не пов’язано заново",
   "Settings → Confirm before moving photos to another folder on disk turns it back on": "Налаштування → «Підтверджувати перед переміщенням фото до іншої теки на диску» вмикає його знову",
   "Confirm before moving photos to another folder on disk": "Підтверджувати перед переміщенням фото до іншої теки на диску",
   "Constrain Crop": "Обмежити кадрування",

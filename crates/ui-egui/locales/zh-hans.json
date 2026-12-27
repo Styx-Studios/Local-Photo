@@ -280,6 +280,7 @@
   "Their files and XMP sidecars move on disk. Edit → Undo moves them back.": "它们的文件和 XMP 附属文件会在磁盘上移动。编辑 → 撤销 可移回。",
   "Don't ask again": "不再询问",
   "Another library was opened since the photos were dropped: nothing was moved": "拖放照片后打开了另一个图库：未移动任何内容",
+  "Another library was opened since the file was asked for: nothing was relinked": "请求选择文件后打开了另一个图库：未重新链接任何内容",
   "Settings → Confirm before moving photos to another folder on disk turns it back on": "设置 → “将照片移到磁盘上其他文件夹前确认”可重新开启",
   "Confirm before moving photos to another folder on disk": "将照片移到磁盘上其他文件夹前确认",
   "Constrain Crop": "限制裁剪",

@@ -278,6 +278,57 @@ fn a_switch_refused_in_settings_says_why() {
     h.app.merge.batch.clear();
 }
 
+/// Locate Missing File… asks in one library, and the file is chosen in another with a photo of the same number.
+#[test]
+fn a_file_chosen_for_the_last_library_is_not_given_to_a_photo_of_this_one() {
+    let dir = temp("switch-locate");
+    let (mut other, id) = crate::tests_recheck::app_with_stale_photo(&dir.join("two"));
+    other.session.close_library().unwrap();
+    drop(other);
+    let (mut app, same) = crate::tests_recheck::app_with_stale_photo(&dir.join("one"));
+    assert_eq!(id, same, "both number their photos alike");
+    app.run("library.select", json!({"ids": [id.0], "active": id.0})).unwrap();
+    let (answer, chosen) = std::sync::mpsc::channel();
+    let mut chosen = Some(chosen);
+    app.services.picker = Some(Box::new(move |_| chosen.take().ok_or_else(|| "asked twice".to_string())));
+    app.run("photo.locate", json!({})).unwrap();
+    assert_eq!(app.pending_picks.len(), 1);
+    app.run("app.openLibrary", json!({"path": dir.join("two/lib").to_string_lossy()})).unwrap();
+    app.run("library.select", json!({"ids": [id.0], "active": id.0})).unwrap();
+    let source = |app: &LocalPhotoApp| app.session.catalog.photo(id).unwrap().source.clone();
+    let before = source(&app);
+    answer.send(vec![dir.join("one/files/one.png").to_string_lossy().into_owned()]).unwrap();
+    crate::pick::poll(&mut app, &egui::Context::default());
+    assert_eq!(source(&app), before);
+    let said = app.ui.toast.as_ref().map(|(text, _, _)| text.clone()).unwrap_or_default();
+    assert!(said.contains("Another library was opened"), "{said:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The watched folder of one library is being listed when another opens.
+#[test]
+fn the_watched_folder_of_the_last_library_is_not_listed_in_this_one() {
+    const T: std::time::Duration = std::time::Duration::from_secs(120);
+    let dir = temp("switch-auto-import");
+    let watched = dir.join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    std::fs::write(watched.join("one.jpg"), "a photo").unwrap();
+    let folder = Some(watched.to_string_lossy().into_owned());
+    let mut h = crate::headless::Headless::new(app_in(&dir), [1200.0, 800.0], 1.0);
+    h.app.session.import_defaults.auto_folder = folder.clone();
+    assert!(h.step_until(T, |h| h.app.tasks.is_running("Auto Import")));
+    h.app.run("app.openLibrary", json!({"path": dir.join("next").to_string_lossy()})).unwrap();
+    // It watches the same folder, and has asked for nothing yet.
+    h.app.session.import_defaults.auto_folder = folder;
+    h.app.session.auto_import_seen.clear();
+    h.app.ui.auto_import_at = f64::INFINITY;
+    assert!(h.step_until(T, |h| !h.app.tasks.is_running("Auto Import")));
+    assert!(h.app.session.auto_import_seen.is_empty(), "{:?}", h.app.session.auto_import_seen);
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn recent_submenu(app: &LocalPhotoApp) -> Vec<crate::menubar::MenuNode> {
     use crate::menubar::MenuNode;
     let bar = crate::menubar::menu_bar(app);

@@ -271,6 +271,7 @@
   "Their files and XMP sidecars move on disk. Edit → Undo moves them back.": "ファイルと XMP サイドカーがディスク上で移動します。編集 → 取り消す で元に戻せます。",
   "Don't ask again": "今後確認しない",
   "Another library was opened since the photos were dropped: nothing was moved": "写真をドロップした後に別のライブラリが開かれました。何も移動していません",
+  "Another library was opened since the file was asked for: nothing was relinked": "ファイルの選択中に別のライブラリが開かれました。何も再リンクしていません",
   "Settings → Confirm before moving photos to another folder on disk turns it back on": "設定 → 「ディスク上の別のフォルダに移動する前に確認」で元に戻せます",
   "Confirm before moving photos to another folder on disk": "ディスク上の別のフォルダに移動する前に確認",
   "Constrain Crop": "切り抜きを制限",

@@ -435,6 +435,7 @@
   "Their files and XMP sidecars move on disk. Edit → Undo moves them back.": "Jejich soubory a přidružené soubory XMP se přesunou na disku. Úpravy → Zpět je přesune zpět.",
   "Don't ask again": "Znovu se neptat",
   "Another library was opened since the photos were dropped: nothing was moved": "Od přetažení fotografií byla otevřena jiná knihovna: nic nebylo přesunuto",
+  "Another library was opened since the file was asked for: nothing was relinked": "Od výzvy k výběru souboru byla otevřena jiná knihovna: nic nebylo znovu propojeno",
   "Settings → Confirm before moving photos to another folder on disk turns it back on": "Znovu zapnete v Nastavení → Potvrdit před přesunem fotografií do jiné složky na disku",
   "Confirm before moving photos to another folder on disk": "Potvrdit před přesunem fotografií do jiné složky na disku",
   "Constrain Crop": "Omezit oříznutí",

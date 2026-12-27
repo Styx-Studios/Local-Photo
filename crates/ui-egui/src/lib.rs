@@ -2003,8 +2003,13 @@ impl LocalPhotoApp {
                 && !self.tasks.is_running(LABEL)
             {
                 self.ui.auto_import_at = now;
+                let library = self.session.library_generation();
                 let work = move || localphoto_engine::cmd::library::list_auto_import_folder(&folder);
-                let done = |app: &mut LocalPhotoApp, _ctx: &egui::Context, listing: Result<Vec<(String, u64)>, String>| {
+                let done = move |app: &mut LocalPhotoApp, _ctx: &egui::Context, listing: Result<Vec<(String, u64)>, String>| {
+                    // the folder is a preference of the library: another one watches its own, or none
+                    if app.session.library_generation() != library {
+                        return;
+                    }
                     let listing = match listing {
                         Ok(l) => l,
                         Err(e) => return log::debug!("auto import: {e}"),

@@ -275,6 +275,7 @@
   "Their files and XMP sidecars move on disk. Edit → Undo moves them back.": "Leurs fichiers et fichiers annexes XMP sont déplacés sur le disque. Modifier → Annuler les remet en place.",
   "Don't ask again": "Ne plus demander",
   "Another library was opened since the photos were dropped: nothing was moved": "Une autre bibliothèque a été ouverte depuis le dépôt des photos : rien n’a été déplacé",
+  "Another library was opened since the file was asked for: nothing was relinked": "Une autre bibliothèque a été ouverte depuis la demande du fichier : rien n’a été relié",
   "Settings → Confirm before moving photos to another folder on disk turns it back on": "Réglages → Confirmer avant de déplacer des photos vers un autre dossier sur le disque le réactive",
   "Confirm before moving photos to another folder on disk": "Confirmer avant de déplacer des photos vers un autre dossier sur le disque",
   "Constrain Crop": "Contraindre le recadrage",
