@@ -98,6 +98,8 @@ fn the_control_token_leaves_the_environment_before_anything_starts() {
         let first = |what: &str| code.iter().position(|l| l.contains(what));
         let removed = first("std::env::remove_var(").unwrap_or_else(|| panic!("{path}: the variable stays"));
         assert!(first("std::env::var_os(").is_some_and(|read| read < removed), "{path}: the value is kept for the channel");
+        // The app's own, about one start: what it starts later (an update's helper starts the app) must not have it.
+        assert!(path != APP || first("std::env::remove_var(window_gpu::RETRY_VAR)").is_some(), "the count of failed starts stays");
         for later in ["std::thread", "std::process::Command", "::install(", "host::connect(", "self_update::", "args_os()", "log::"] {
             assert!(first(later).is_none_or(|at| at > removed), "{path}: `{later}` comes before the variable is removed");
         }

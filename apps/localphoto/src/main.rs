@@ -959,7 +959,9 @@ fn main() -> ExitCode {
     // This start loads OpenGL itself, as the last of its chain (`window_gpu`), so the proof has no use here.
     let _opengl = craft_platform::graphics::answer_opengl_probe();
     // The control token's variable leaves the environment next, in every mode, so no process
-    // the app starts (the file manager, the browser, an editor, the update helper) inherits it.
+    // the app starts (the file manager, the browser, an editor, the update helper) inherits it. So does the count of
+    // the starts that failed before this one, which is about this one only.
+    let failed_starts = window_gpu::failed_starts(std::env::var_os(window_gpu::RETRY_VAR));
     let token_variable = match control_server::channel_name() {
         Ok(name) => {
             let value = std::env::var_os(name.env_var());
@@ -967,9 +969,10 @@ fn main() -> ExitCode {
             // app that tries the OpenGL driver, and there it never returns; in this process it only read the
             // arguments and the environment. So no thread of this program exists yet and no static of it
             // starts one: nothing else reads or writes the environment.
-            #[allow(unsafe_code, reason = "removing the token's variable before any thread exists")]
+            #[allow(unsafe_code, reason = "removing the variables before any thread exists")]
             unsafe {
                 std::env::remove_var(name.env_var());
+                std::env::remove_var(window_gpu::RETRY_VAR);
             }
             value
         }
@@ -1049,7 +1052,7 @@ fn main() -> ExitCode {
     let requests = channel.and_then(|channel| {
         let Some((port, token)) = channel else { return Ok(None) };
         // An app started again by a graphics failure may find the port still held by the one it replaces.
-        let patience = if window_gpu::relaunched() { std::time::Duration::from_secs(3) } else { std::time::Duration::ZERO };
+        let patience = if failed_starts > 0 { std::time::Duration::from_secs(3) } else { std::time::Duration::ZERO };
         control.open(port, token, patience).map(Some)
     });
     // From here on `main` returns only at its end, which closes the channel, and nothing of it uses
@@ -1085,8 +1088,7 @@ fn main() -> ExitCode {
     // the window's renderer: probed (Windows) and with a fallback chain, so a driver that can't
     // build egui's pipeline never kills the start-up
     let win_files = std::sync::Arc::new(window_files(in_memory));
-    let graphics =
-        std::rc::Rc::new(graphics_log::GraphicsLog::start(log_file.as_deref().and_then(std::path::Path::parent), window_gpu::relaunched()));
+    let graphics = std::rc::Rc::new(graphics_log::GraphicsLog::start(log_file.as_deref().and_then(std::path::Path::parent), failed_starts > 0));
     let window_gpu::Chosen { renderer, wgpu_options, which: window_renderer, notice: window_notice, mut problems } =
         window_gpu::choose(&win_files, &graphics);
     win_files.arm(window_renderer);
@@ -1242,7 +1244,7 @@ fn main() -> ExitCode {
     if let Err(e) = &started {
         graphics.line(&format!("{} could not open the window: {e}", window_renderer.name()));
         // the renderer never came up: start again, which tries the next one in the chain
-        if window_gpu::relaunch_after_failure(&win_files, &control_handle) {
+        if window_gpu::relaunch_after_failure(&win_files, failed_starts, &control_handle) {
             log::error!("Local Photo could not open its window with {}: {e}; trying the next renderer", window_renderer.name());
             return ExitCode::SUCCESS;
         }

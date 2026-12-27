@@ -114,8 +114,13 @@ itself again with the next renderer, channel included, when the window fails aft
 
 OpenGL is the last of the chain and is loaded in the app itself, without the probe's other process, which has no public
 call for an app with its own start: ask for one in `local-libs` instead of copying it. Two things stand in for it: the
-renderer is marked before its driver is touched, so a crash there leaves it out next time; and the processor
+renderer is marked before its driver is touched, so a crash there leaves it for last next time; and the processor
 (Direct3D 12's WARP) comes first, which also means that a card with OpenGL and no Direct3D 12 is not used.
+
+One start that dies proves nothing against a renderer (the computer went down, somebody stopped it). The marker is
+locked by its process, so a window still opening is never taken for a failure. After one failure the window opens with
+the next renderer, which is not remembered, and the start after that tries the first again; two failures in a row put it
+back for good. A card that always crashes costs two starts, never more: keep both halves of the rule.
 
 No failure to start ends in silence. `startup_failure.rs` says it on standard error and in the log and, on Windows, where
 nobody reads standard error and no program drives the app, in a message box; `graphics.log` says what was tried.
@@ -166,7 +171,7 @@ CJK fonts: the craft-fonts vendored in `assets/craft-fonts` is the build input
 Chinese/Japanese have no glyphs; releases always build with it.
 
 Technical code rules (never-crash, layers, everything is a command, tests):
-no `unsafe` outside `crates/sysmem` and the one `remove_var` at the top of each binary's `main`, no `unwrap`/`panic!` in production code,
+no `unsafe` outside `crates/sysmem` and the `remove_var` block at the top of each binary's `main`, no `unwrap`/`panic!` in production code,
 every input (file, command, MCP, preferences) is hostile until proven otherwise.
 
 ## Upstream and the `C:\Dev\storytold` folder

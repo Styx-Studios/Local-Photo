@@ -108,8 +108,10 @@ pipeline inside wgpu error scopes, so a driver that cannot compile egui's shader
 incorrect. (0x80070057)" in `egui_pipeline`) is logged and skipped instead of killing the app; no pop-up
 unless that renderer was forced (#1624). The renderer
 that worked is remembered in the settings folder (`window-renderer`); a start that dies before the window is up
-leaves `window-init.marker`, and the next start (relaunched automatically, at most 4 times) tries that
-renderer last. `LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; DX12 stays
+leaves `window-init-<process>.marker` (locked while the process lives), and the next start (relaunched automatically
+when it can be, at most 4 times) tries that renderer last. A single failure is only noted (`window-failures`): the start
+after that tries the same renderer again, and a second failure in a row makes the one that worked the remembered one. To
+go back to a renderer put aside, start once with it forced, or delete `window-renderer`. `LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; DX12 stays
 first because a broken Vulkan driver can crash the process uncatchably (#136). Compute keeps its own
 device and falls back to the CPU as before.
 

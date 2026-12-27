@@ -308,12 +308,12 @@ pub fn forced_window_renderer(app: Option<&str>, wgpu: Option<&str>) -> Option<W
 /// first, then the one remembered from the last good start, then the platform chain — on Windows
 /// DX12, Vulkan, GL, then glow. DX12 stays first: with Vulkan loaded, a broken Vulkan driver can
 /// crash the process uncatchably (issue #136), so Vulkan is touched only after DX12 failed.
-/// `failed` (the renderer the last start died in) goes last, as a last resort only. Backends not
+/// `failed` (the renderers whose starts died) go last, as a last resort only. Backends not
 /// in `compiled`, and glow without `glow`, are left out; the list is never empty.
 pub fn window_renderer_order(
     forced: Option<WindowRenderer>,
     remembered: Option<WindowRenderer>,
-    failed: Option<WindowRenderer>,
+    failed: &[WindowRenderer],
     os: &str,
     compiled: Backends,
     glow: bool,
@@ -328,8 +328,8 @@ pub fn window_renderer_order(
         WindowRenderer::Glow => glow,
         WindowRenderer::Wgpu(b) => !b.is_empty() && compiled.contains(*b),
     };
-    let not_failed = |r: &WindowRenderer| Some(*r) != failed;
-    let candidates = forced.into_iter().chain(remembered.filter(not_failed)).chain(chain.filter(not_failed)).chain(failed);
+    let not_failed = |r: &WindowRenderer| !failed.contains(r);
+    let candidates = forced.into_iter().chain(remembered.filter(not_failed)).chain(chain.filter(not_failed)).chain(failed.iter().copied());
     let mut out: Vec<WindowRenderer> = Vec::new();
     for r in candidates {
         if usable(&r) && !out.contains(&r) {
@@ -462,22 +462,23 @@ mod tests {
         use WindowRenderer::{Glow, Wgpu};
         let all = Backends::DX12 | Backends::VULKAN | Backends::GL | Backends::METAL;
         let (dx, vk, gl) = (Wgpu(Backends::DX12), Wgpu(Backends::VULKAN), Wgpu(Backends::GL));
-        assert_eq!(window_renderer_order(None, None, None, "windows", all, true), [dx, vk, gl, Glow]);
-        assert_eq!(window_renderer_order(None, None, None, "windows", all, false), [dx, vk, gl]);
+        assert_eq!(window_renderer_order(None, None, &[], "windows", all, true), [dx, vk, gl, Glow]);
+        assert_eq!(window_renderer_order(None, None, &[], "windows", all, false), [dx, vk, gl]);
         // a build without GL
-        assert_eq!(window_renderer_order(None, None, None, "windows", Backends::DX12 | Backends::VULKAN, true), [dx, vk, Glow]);
+        assert_eq!(window_renderer_order(None, None, &[], "windows", Backends::DX12 | Backends::VULKAN, true), [dx, vk, Glow]);
         // remembered from the last good start goes first
-        assert_eq!(window_renderer_order(None, Some(vk), None, "windows", all, true), [vk, dx, gl, Glow]);
+        assert_eq!(window_renderer_order(None, Some(vk), &[], "windows", all, true), [vk, dx, gl, Glow]);
         // the environment wins over the remembered one
-        assert_eq!(window_renderer_order(Some(gl), Some(vk), None, "windows", all, true), [gl, vk, dx, Glow]);
-        assert_eq!(window_renderer_order(Some(Glow), None, None, "windows", all, true)[0], Glow);
+        assert_eq!(window_renderer_order(Some(gl), Some(vk), &[], "windows", all, true), [gl, vk, dx, Glow]);
+        assert_eq!(window_renderer_order(Some(Glow), None, &[], "windows", all, true)[0], Glow);
         // the last start died in DX12: tried last only (also when it was remembered)
-        assert_eq!(window_renderer_order(None, Some(dx), Some(dx), "windows", all, true), [vk, gl, Glow, dx]);
+        assert_eq!(window_renderer_order(None, Some(dx), &[dx], "windows", all, true), [vk, gl, Glow, dx]);
+        assert_eq!(window_renderer_order(None, Some(dx), &[dx, vk], "windows", all, true), [gl, Glow, dx, vk]);
         // a forced backend that is not in the build is skipped
-        assert_eq!(window_renderer_order(Some(Wgpu(Backends::METAL)), None, None, "windows", Backends::DX12, false), [dx]);
+        assert_eq!(window_renderer_order(Some(Wgpu(Backends::METAL)), None, &[], "windows", Backends::DX12, false), [dx]);
         // never empty
-        assert!(!window_renderer_order(None, None, None, "windows", Backends::empty(), false).is_empty());
-        assert_eq!(window_renderer_order(None, None, None, "macos", all, true), [Wgpu(Backends::METAL), Glow]);
+        assert!(!window_renderer_order(None, None, &[], "windows", Backends::empty(), false).is_empty());
+        assert_eq!(window_renderer_order(None, None, &[], "macos", all, true), [Wgpu(Backends::METAL), Glow]);
     }
 
     #[test]

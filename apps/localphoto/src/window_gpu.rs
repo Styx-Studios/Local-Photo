@@ -6,11 +6,15 @@
 //!   eframe's glow) is *probed* before the window opens: a device is created with an error handler
 //!   that logs instead of panicking, and egui's pipeline is built inside error scopes. The first
 //!   that builds cleanly is handed to eframe as an existing device (so its error handler stays).
-//! - **Everywhere:** a marker file names the renderer being started and is removed once the
-//!   window's renderer is up. Left behind — the start died or panicked — the next launch tries that
-//!   renderer last; [`relaunch_after_failure`] starts that next launch right away.
-//! - The renderer that worked is remembered (`<config>/window-renderer`, Windows only) and tried
-//!   first next time. `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`) forces one.
+//! - **Everywhere:** each start has a marker file, locked while its process lives, that names the renderer
+//!   being started and is removed once the window's renderer is up. Left behind by a process that is gone —
+//!   the start died or panicked — the next launch tries that renderer last; [`relaunch_after_failure`]
+//!   starts that next launch right away.
+//! - The renderer that worked is remembered (`<config>/window-renderer`) and tried first next time, but not when
+//!   it only stood in for one that failed once: a start also ends because the computer went down or somebody
+//!   stopped it. The one that failed gets another chance at the next start, and a second failure in a row
+//!   (`<config>/window-failures`) settles it. `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`)
+//!   forces one.
 //! - What each step came to is in `graphics.log` ([`crate::graphics_log`]).
 //!
 //! The suite's own start (`craft_platform::graphics::Launch`) is not used: `AGENTS.md` says why.
@@ -18,7 +22,10 @@
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupExisting};
 use eframe::wgpu;
 use localphoto_engine::gpu::backend::{self, Backends, WindowRenderer};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{Seek as _, Write as _};
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::control_server::Handle;
 use crate::graphics_log::GraphicsLog;
@@ -26,10 +33,16 @@ use crate::graphics_log::GraphicsLog;
 /// The variable that chooses the window's renderer; wgpu's own `WGPU_BACKEND` stands in for it.
 pub const BACKEND_VAR: &str = "LOCALPHOTO_GPU_BACKEND";
 
-/// Environment variable counting automatic relaunches after a failed start (bounds the chain).
-const RETRY_VAR: &str = "LOCALPHOTO_WINDOW_RETRY";
+/// Environment variable counting automatic relaunches after a failed start (bounds the chain). It is for that one
+/// start: `main` takes it out of the environment, or the app an update starts again would have it too.
+pub const RETRY_VAR: &str = "LOCALPHOTO_WINDOW_RETRY";
 /// Never more relaunches than renderers to try.
 const MAX_RETRIES: u32 = 4;
+
+/// The marker files of [`Files`]: this, the process and [`MARKER_END`]. (Up to 0.3.8 there was one, without the
+/// process.)
+const MARKER: &str = "window-init";
+const MARKER_END: &str = ".marker";
 
 /// The window's renderer for this start.
 pub struct Chosen {
@@ -45,64 +58,190 @@ pub struct Chosen {
 /// Files under the settings folder (`None` dir: write nothing — `--memory`, `LOCALPHOTO_NO_PREFS`).
 pub struct Files {
     dir: Option<PathBuf>,
+    /// The process its marker is named after.
+    process: u32,
+    /// The marker of this start, locked: the system lets go of the lock when the process ends, however it ends, so
+    /// another start tells a window that is still opening from one that died (a number alone is given again).
+    armed: Mutex<Option<File>>,
+}
+
+/// What the starts before this one say.
+#[derive(Debug, Default, PartialEq)]
+pub struct Failed {
+    /// The renderer the last start died in.
+    pub last: Option<WindowRenderer>,
+    /// The renderers to leave for last now.
+    pub avoid: Vec<WindowRenderer>,
 }
 
 impl Files {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Self { dir }
+        Self::of_process(dir, std::process::id())
+    }
+    fn of_process(dir: Option<PathBuf>, process: u32) -> Self {
+        Self { dir, process, armed: Mutex::new(None) }
     }
     fn marker(&self) -> Option<PathBuf> {
-        self.dir.as_ref().map(|d| d.join("window-init.marker"))
+        self.dir.as_ref().map(|d| d.join(format!("{MARKER}-{}{MARKER_END}", self.process)))
     }
     fn remembered(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.join("window-renderer"))
     }
-    fn read(p: Option<PathBuf>) -> Option<WindowRenderer> {
-        std::fs::read_to_string(p?).ok().as_deref().and_then(WindowRenderer::parse)
+    /// The renderers that failed since the preferred one last worked, one per line and per failure.
+    fn failures(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.join("window-failures"))
     }
-    fn write(p: Option<PathBuf>, r: WindowRenderer) {
+    fn parse(text: &str) -> Vec<WindowRenderer> {
+        // (away from Windows wgpu picks among several backends, and the name is of all of them)
+        let several = |l: &str| (l.trim() == "wgpu").then(|| WindowRenderer::Wgpu(backend::window_backends()));
+        text.lines().filter_map(|l| WindowRenderer::parse(l).or_else(|| several(l))).collect()
+    }
+    fn read(p: Option<PathBuf>) -> Vec<WindowRenderer> {
+        p.and_then(|p| std::fs::read_to_string(p).ok()).map(|text| Self::parse(&text)).unwrap_or_default()
+    }
+    fn write(p: Option<PathBuf>, renderers: &[WindowRenderer]) {
         let Some(p) = p else { return };
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Err(e) = std::fs::write(&p, format!("{}\n", r.name())) {
+        let text: String = renderers.iter().map(|r| format!("{}\n", r.name())).collect();
+        if let Err(e) = std::fs::write(&p, text) {
             log::warn!("window: could not write {}: {e}", p.display());
         }
     }
-    /// The renderer the last start died in (marker left behind), removing the marker.
-    pub fn take_failed(&self) -> Option<WindowRenderer> {
-        let m = self.marker()?;
-        let r = Self::read(Some(m.clone()));
-        let _ = std::fs::remove_file(m);
-        r
+    fn held(&self) -> MutexGuard<'_, Option<File>> {
+        self.armed.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The renderers of the starts that ended before their window came up, whose markers are removed. The marker of
+    /// a process that lives is not touched: its window is still opening.
+    fn take_markers(&self) -> Vec<WindowRenderer> {
+        let mut died = Vec::new();
+        // (no folder yet: nothing ever started)
+        let entries = self.dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten();
+        for entry in entries {
+            if !entry.file_name().to_str().is_some_and(|n| n.starts_with(MARKER) && n.ends_with(MARKER_END)) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else { continue };
+            // Where files can't be locked nothing tells, and a marker counts, or a driver that ends every start
+            // would do it for ever.
+            if matches!(file.try_lock(), Err(TryLockError::WouldBlock)) {
+                continue;
+            }
+            let named = std::io::read_to_string(&file).map(|text| Self::parse(&text)).unwrap_or_default();
+            if let Err(e) = std::fs::remove_file(&path) {
+                log::warn!("window: could not remove {}: {e}", path.display());
+            }
+            died.extend(named.into_iter().filter(|r| !died.contains(r)).collect::<Vec<_>>());
+        }
+        died
+    }
+
+    /// What failed before this start. Right after a failure every renderer that failed is left for last; after a
+    /// start that went well none is, and the one that failed once is tried again.
+    pub fn take_failed(&self) -> Failed {
+        let died = self.take_markers();
+        let Some(&last) = died.last() else { return Failed::default() };
+        let mut failures = Self::read(self.failures());
+        failures.extend(died);
+        // (forced by hand, a renderer can fail any number of times)
+        failures.truncate(16);
+        Self::write(self.failures(), &failures);
+        let mut avoid = Vec::new();
+        for r in failures {
+            if !avoid.contains(&r) {
+                avoid.push(r);
+            }
+        }
+        Failed { last: Some(last), avoid }
+    }
+
+    /// `r` failed its probe: when it failed the last time too, that settles it.
+    fn failed_probe(&self, r: WindowRenderer) {
+        let mut failures = Self::read(self.failures());
+        if failures == [r] {
+            failures.push(r);
+            Self::write(self.failures(), &failures);
+        }
+    }
+
     /// Before the window opens: record what is being started.
     pub fn arm(&self, r: WindowRenderer) {
-        Self::write(self.marker(), r);
+        let Some(path) = self.marker() else { return };
+        let mut held = self.held();
+        let written = match held.take() {
+            Some(file) => Ok(file),
+            None => Self::open_marker(&path),
+        }
+        .and_then(|mut file| {
+            file.set_len(0)?;
+            file.rewind()?;
+            writeln!(file, "{}", r.name())?;
+            Ok(file)
+        });
+        match written {
+            Ok(file) => *held = Some(file),
+            Err(e) => log::warn!("window: could not write {}: {e}", path.display()),
+        }
     }
-    /// The window's renderer is up: clear the marker and (Windows) remember it.
+    fn open_marker(path: &std::path::Path) -> std::io::Result<File> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path)?;
+        if let Err(e) = file.try_lock() {
+            log::warn!("window: could not lock {}: {e}; another start may take this one for a failed one", path.display());
+        }
+        Ok(file)
+    }
+
+    /// This start is over and its window never came up: the next one, which may begin before this process ends, finds
+    /// the marker as if it had.
+    fn give_up(&self) {
+        // Said to the system, and not left to the handle: a program another thread is starting may hold a copy.
+        if let Some(Err(e)) = self.held().take().map(|file| file.unlock()) {
+            log::warn!("window: could not unlock the marker: {e}");
+        }
+    }
+
+    /// The window's renderer is up: clear the marker and remember it, unless it stands in for one that failed only
+    /// once.
     pub fn started(&self, r: WindowRenderer) {
-        if let Some(m) = self.marker() {
-            let _ = std::fs::remove_file(m);
+        // (removed while it is locked: nobody finds it without its process)
+        if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
+            if let Err(e) = std::fs::remove_file(&path) {
+                log::warn!("window: could not remove {}: {e}", path.display());
+            }
+            drop(file);
         }
-        if cfg!(windows) {
-            Self::write(self.remembered(), r);
+        let failures = Self::read(self.failures());
+        if matches!(failures.as_slice(), [once] if *once != r) {
+            return;
+        }
+        Self::write(self.remembered(), &[r]);
+        if !failures.is_empty()
+            && let Some(path) = self.failures()
+            && let Err(e) = std::fs::remove_file(&path)
+        {
+            log::warn!("window: could not remove {}: {e}", path.display());
         }
     }
-    /// The marker is still there: the window never came up.
+    /// The window never came up: its marker is still there.
     pub fn armed(&self) -> bool {
-        self.marker().is_some_and(|m| m.exists())
+        self.held().is_some()
     }
 }
 
 /// The renderer for this start: see the module docs.
 pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
     let forced = backend::forced_window_renderer(std::env::var(BACKEND_VAR).ok().as_deref(), std::env::var("WGPU_BACKEND").ok().as_deref());
-    let failed = files.take_failed();
-    let remembered = if cfg!(windows) { Files::read(files.remembered()) } else { None };
+    let Failed { last: failed, avoid } = files.take_failed();
+    let remembered = Files::read(files.remembered()).first().copied();
     let compiled = wgpu::Instance::enabled_backend_features();
     let os = std::env::consts::OS;
-    let order = backend::window_renderer_order(forced, remembered, failed, os, compiled, true);
+    let order = backend::window_renderer_order(forced, remembered, &avoid, os, compiled, true);
     let mut problems = Vec::new();
     let named = |r: Option<WindowRenderer>| r.map_or("none", WindowRenderer::name);
     let names = order.iter().map(|r| r.name()).collect::<Vec<_>>().join(", ");
@@ -114,11 +253,8 @@ pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
     ));
     let chosen = if cfg!(windows) {
         pick_probed(&order, &mut problems, files, record)
-    } else if forced == Some(WindowRenderer::Glow) || (forced.is_none() && failed.is_some_and(|f| f != WindowRenderer::Glow)) {
-        // elsewhere eframe's own wgpu set-up stays the default; glow after a failed start
-        Some((WindowRenderer::Glow, None))
     } else {
-        Some((WindowRenderer::Wgpu(backend::window_backends()), None))
+        Some((unprobed(forced, remembered, &avoid), None))
     };
     let (which, existing) = chosen.unwrap_or((WindowRenderer::Glow, None));
     let notice = user_notice(failed, forced, &problems, which);
@@ -139,6 +275,17 @@ pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
         }
     };
     Chosen { renderer, wgpu_options, which, notice, problems }
+}
+
+/// The renderer away from Windows, where none is probed: eframe's own wgpu set-up, or glow after a start that failed,
+/// and once glow is the one remembered.
+fn unprobed(forced: Option<WindowRenderer>, remembered: Option<WindowRenderer>, avoid: &[WindowRenderer]) -> WindowRenderer {
+    let glow = WindowRenderer::Glow;
+    let wgpu_failed = avoid.iter().any(|r| *r != glow) || remembered == Some(glow);
+    if forced == Some(glow) || (forced.is_none() && wgpu_failed && !avoid.contains(&glow)) {
+        return glow;
+    }
+    WindowRenderer::Wgpu(backend::window_backends())
 }
 
 /// The variable that chose the window's renderer, where the choice left nothing else to try: on Windows the
@@ -214,6 +361,7 @@ fn pick<P>(
                         log::error!("window: the {} renderer failed: {e}", r.name());
                         record.line(&format!("{} failed: {e}", r.name()));
                         problems.push(format!("The {} renderer failed ({e}).", r.name()));
+                        files.failed_probe(r);
                     }
                 }
             }
@@ -272,29 +420,26 @@ pub fn check_pipeline(device: &wgpu::Device, build: impl FnOnce(&wgpu::Device)) 
     }
 }
 
-/// How many failed starts this one follows ([`relaunch_after_failure`]).
-fn tries() -> u32 {
-    std::env::var(RETRY_VAR).ok().and_then(|v| v.parse().ok()).unwrap_or(0)
-}
-
-/// This app was started by one whose window failed, which may still be ending.
-pub fn relaunched() -> bool {
-    tries() > 0
+/// How many failed starts this one follows, by the `value` of [`RETRY_VAR`]. With any, the app was started by one whose
+/// window failed ([`relaunch_after_failure`]), which may still be ending.
+pub fn failed_starts(value: Option<std::ffi::OsString>) -> u32 {
+    value.and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0)
 }
 
 /// The start failed (error or panic) before the window's renderer came up: start the app again,
 /// which then tries the next renderer. `false`: not relaunched (it came up, nothing written to
-/// disk, or the retries are used up). The new app takes over the `control` channel, on the same port.
-pub fn relaunch_after_failure(files: &Files, control: &Handle) -> bool {
+/// disk, or the retries, of which there were `tries`, are used up). The new app takes over the `control` channel, on
+/// the same port.
+pub fn relaunch_after_failure(files: &Files, tries: u32, control: &Handle) -> bool {
     if !files.armed() {
         return false;
     }
-    let tries = tries();
     if tries >= MAX_RETRIES {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else { return false };
     log::warn!("window: the renderer failed to start; starting again with the next one");
+    files.give_up();
     next_start(exe, tries, control).spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
 }
 
@@ -308,7 +453,7 @@ fn next_start(exe: PathBuf, tries: u32, control: &Handle) -> std::process::Comma
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -334,27 +479,147 @@ mod tests {
         assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 0, "the channel is still open");
     }
 
+    const DX: WindowRenderer = WindowRenderer::Wgpu(Backends::DX12);
+    const VK: WindowRenderer = WindowRenderer::Wgpu(Backends::VULKAN);
+
+    /// The files as the start of the app in `process` has them.
+    fn start(d: &std::path::Path, process: u32) -> Files {
+        Files::of_process(Some(d.to_path_buf()), process)
+    }
+
+    /// A start that ends before its window comes up: the system lets go of the lock and the marker stays.
+    fn dies(d: &std::path::Path, process: u32, with: WindowRenderer) -> Failed {
+        let files = start(d, process);
+        let found = files.take_failed();
+        files.arm(with);
+        files.give_up();
+        found
+    }
+
+    fn remembered(d: &std::path::Path) -> Vec<WindowRenderer> {
+        Files::read(start(d, 0).remembered())
+    }
+
     /// The marker names the renderer being started; left behind, the next start reads it as the
-    /// failed one (and removes it); a good start removes it and remembers the renderer (Windows).
+    /// failed one (and removes it); a good start removes it and remembers the renderer.
     #[test]
     fn marker_records_the_failed_renderer() {
         let d = dir("marker");
-        let f = Files::new(Some(d.clone()));
-        let dx = WindowRenderer::Wgpu(Backends::DX12);
-        f.arm(dx);
-        assert!(f.armed());
-        assert_eq!(f.take_failed(), Some(dx));
-        assert!(!f.armed());
-        assert_eq!(f.take_failed(), None);
+        assert_eq!(dies(&d, 1, DX), Failed::default());
+        let f = start(&d, 2);
+        assert_eq!(f.take_failed(), Failed { last: Some(DX), avoid: vec![DX] });
+        assert_eq!(f.take_failed(), Failed::default(), "told once");
+        let d = dir("marker-good");
+        let f = start(&d, 1);
+        f.arm(DX);
         f.arm(WindowRenderer::Glow);
+        assert!(f.armed());
         f.started(WindowRenderer::Glow);
-        assert!(!f.armed());
-        assert_eq!(Files::read(f.remembered()), cfg!(windows).then_some(WindowRenderer::Glow));
+        assert!(!f.armed() && !f.marker().unwrap().exists());
+        assert_eq!(remembered(&d), [WindowRenderer::Glow]);
         // nothing written without a settings folder
         let none = Files::new(None);
-        none.arm(dx);
-        assert!(!none.armed() && !relaunch_after_failure(&none, &Handle::default()));
-        let _ = std::fs::remove_dir_all(&d);
+        none.arm(DX);
+        assert!(!none.armed() && !relaunch_after_failure(&none, 0, &Handle::default()));
+        // the one marker of the versions up to 0.3.8
+        std::fs::write(d.join("window-init.marker"), "dx12\n").unwrap();
+        assert_eq!(start(&d, 2).take_failed().last, Some(DX));
+    }
+
+    /// Two windows opened one after the other: the first is still opening, and is no failure; nor does the second take
+    /// its marker away, which would lose its failure if it did fail.
+    #[test]
+    fn the_marker_of_a_window_still_opening_is_left_alone() {
+        let d = dir("alive");
+        let opening = start(&d, 1);
+        opening.arm(DX);
+        let second = start(&d, 2);
+        assert_eq!(second.take_failed(), Failed::default());
+        second.arm(DX);
+        second.started(DX);
+        assert!(opening.marker().unwrap().exists());
+        opening.give_up();
+        assert_eq!(start(&d, 3).take_failed().last, Some(DX), "it ended without a window");
+    }
+
+    /// One failure may be anybody's (the computer went down, the start was stopped): the window opens with the next
+    /// renderer, and the start after that tries the same one again. It is put back for good when it fails again.
+    #[test]
+    fn a_renderer_is_put_back_only_when_it_fails_twice_in_a_row() {
+        let d = dir("twice");
+        let opens = |process: u32, with: WindowRenderer, avoiding: &[WindowRenderer]| {
+            let files = start(&d, process);
+            assert_eq!(files.take_failed().avoid, avoiding, "start {process}");
+            files.arm(with);
+            files.started(with);
+        };
+        opens(1, DX, &[]);
+        dies(&d, 2, DX);
+        opens(3, VK, &[DX]);
+        assert_eq!(remembered(&d), [DX], "vulkan only stood in for it");
+        // It works: the failure is forgotten, and the next one is the first again.
+        opens(4, DX, &[]);
+        dies(&d, 5, DX);
+        opens(6, VK, &[DX]);
+        assert_eq!(remembered(&d), [DX]);
+        // It fails again: two starts lost, and no more.
+        assert_eq!(dies(&d, 7, DX), Failed::default());
+        opens(8, VK, &[DX]);
+        assert_eq!(remembered(&d), [VK]);
+        opens(9, VK, &[]);
+        assert_eq!(remembered(&d), [VK]);
+    }
+
+    /// A card that ends the start with every renderer but the last is not asked twice about each.
+    #[test]
+    fn every_renderer_that_failed_since_the_last_window_is_left_for_last() {
+        let d = dir("each");
+        dies(&d, 1, DX);
+        assert_eq!(dies(&d, 2, VK).avoid, [DX]);
+        let files = start(&d, 3);
+        assert_eq!(files.take_failed(), Failed { last: Some(VK), avoid: vec![DX, VK] });
+        files.arm(WindowRenderer::Glow);
+        files.started(WindowRenderer::Glow);
+        assert_eq!(remembered(&d), [WindowRenderer::Glow]);
+    }
+
+    /// Tried again, it does not even pass its probe.
+    #[test]
+    fn a_probe_that_fails_after_a_failed_start_is_the_second_failure() {
+        let d = dir("probe-second");
+        dies(&d, 1, DX);
+        let files = start(&d, 2);
+        files.take_failed();
+        files.arm(VK);
+        files.started(VK);
+        let files = start(&d, 3);
+        assert_eq!(files.take_failed(), Failed::default());
+        let record = GraphicsLog::start(None, false);
+        let probe = |b: Backends, _: &GraphicsLog| if b == Backends::DX12 { Err("no device".to_string()) } else { Ok(()) };
+        assert_eq!(pick(&[DX, VK], &mut Vec::new(), &files, &record, probe), Some((VK, Some(()))));
+        files.started(VK);
+        assert_eq!(remembered(&d), [VK]);
+    }
+
+    /// Away from Windows there are two: wgpu and glow.
+    #[test]
+    fn glow_stands_in_for_wgpu_where_nothing_is_probed() {
+        let (glow, wgpu) = (WindowRenderer::Glow, WindowRenderer::Wgpu(backend::window_backends()));
+        assert_eq!(unprobed(None, None, &[]), wgpu);
+        assert_eq!(unprobed(None, None, &[wgpu]), glow);
+        assert_eq!(unprobed(None, Some(glow), &[]), glow);
+        assert_eq!(unprobed(None, Some(glow), &[glow]), wgpu);
+        assert_eq!(unprobed(Some(glow), None, &[]), glow);
+        assert_eq!(unprobed(Some(VK), Some(glow), &[wgpu]), wgpu, "chosen by hand");
+        // The name of several backends at once is read back.
+        assert_eq!(Files::parse(&format!("{}\n", wgpu.name())), [wgpu]);
+    }
+
+    #[test]
+    fn a_start_knows_how_many_failed_before_it() {
+        assert_eq!(failed_starts(None), 0);
+        assert_eq!(failed_starts(Some("2".into())), 2);
+        assert_eq!(failed_starts(Some("many".into())), 0);
     }
 
     /// A driver that ends the process while it is probed leaves no error behind: the marker of the renderer being
@@ -364,14 +629,20 @@ mod tests {
         let d = dir("probing");
         let files = Files::new(Some(d.clone()));
         let record = GraphicsLog::start(Some(&d), false);
-        let order = [WindowRenderer::Wgpu(Backends::DX12), WindowRenderer::Wgpu(Backends::VULKAN), WindowRenderer::Glow];
+        let order = [DX, VK, WindowRenderer::Glow];
         let mut problems = Vec::new();
         let chosen = pick(&order, &mut problems, &files, &record, |b, _| {
-            assert_eq!(Files::read(files.marker()), Some(WindowRenderer::Wgpu(b)), "what the next start would find");
+            // (read by the handle that has the lock: no other can on Windows)
+            let mut held = files.held();
+            let marker = held.as_mut().expect("nothing is marked");
+            marker.rewind().unwrap();
+            let named = Files::parse(&std::io::read_to_string(marker).unwrap());
+            assert_eq!(named, [WindowRenderer::Wgpu(b)], "what the next start would find");
             Err::<(), _>("no adapter".to_string())
         });
         assert_eq!(chosen, Some((WindowRenderer::Glow, None)));
-        assert_eq!(files.take_failed(), Some(WindowRenderer::Glow));
+        files.give_up();
+        assert_eq!(files.take_failed().last, Some(WindowRenderer::Glow));
         assert_eq!(problems.len(), 2, "{problems:?}");
         let log = std::fs::read_to_string(record.path().unwrap()).unwrap();
         for line in ["Trying dx12", "dx12 failed: no adapter", "Trying vulkan"] {
