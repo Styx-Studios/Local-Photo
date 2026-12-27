@@ -63,6 +63,142 @@ have their own numbers (`S<n>`), so they never collide with the upstream's `E<n>
 | # | Since | Crate | Change | Upstream | Source in the suite |
 |---|---|---|---|---|---|
 | S1 | 2026-11-19 (called E22 in the suite before the upstream took that number) | egui | the window title bar's close X paints the hover/press background (`weak_bg_fill`) like any other button | not proposed | suite shell (dialog X with hover) |
+| S2 | 2026-12-23 | eframe, egui-winit | Windows: `App::on_session_end` when the user signs out or the system shuts down, followed by the save a close does, on disk before Windows gets its answer; needs winit W45. See below | not proposed | whole suite: work since the last autosave, and eframe's own storage, were lost at sign-out |
+| S3 | 2026-12-26 | egui | `TextEdit`: the undo history of one text never comes into another put behind the same id, and a password field drops its history when it loses the focus. See below | not proposed | whole suite: `Ctrl+Z` brought the text of the previous note, cell or entry, or a password, into the current one |
+
+### S2: the end of the Windows session
+
+A sign-out or a shutdown sends `WM_QUERYENDSESSION` and `WM_ENDSESSION`, never `WM_CLOSE`, and kills the
+process: `App::save` and `App::on_exit` did not run. Now, for each phase of winit's `SessionEnding`
+(`Query`, `Ending`, `Cancelled`), inside the message and so before Windows is answered:
+
+1. eframe calls `App::on_session_end(&mut self, ending: &SessionEnding)`; the default does nothing.
+2. For `Query` and `Ending`, it saves as a normal close does (`persistence` feature: root window
+   geometry, egui memory, `App::save`), for every app, whether or not it implements the method.
+   A minimized window keeps the geometry of its last save while restored, here and at a normal close
+   (`WindowSettings::from_window`): Windows moves it to (-32000, -32000) with no size, and that was
+   what the file got. A hidden window (tray) that is not minimized keeps its real geometry.
+3. It waits for the write. `FileStorage::flush` writes on a thread, which would die with the process
+   and leave a truncated `app.ron`; the new `Storage::finish_flush` (default: nothing) joins it. The
+   join has no time limit, but Windows kills the process after about 5 s, so `FileStorage` writes a
+   temporary file (`app.ron.<pid>.tmp`) and renames it over `app.ron`: at worst the previous state
+   stays. A temporary file left by a killed process goes at a later start, once it is an hour old.
+   Windows refuses the rename while a program has either file open without `FILE_SHARE_DELETE` (scanner,
+   editor, backup): it is tried 7 times in 0.63 s, and a save that failed anyway is done again by the next
+   `flush` (autosave, `Ending`). There is no fallback to writing in place, which could truncate the file:
+   an `app.ron` held at every attempt keeps its previous state.
+   Known limits on Linux and macOS: the rename makes a new file, so an `app.ron` that was a symbolic link
+   becomes a regular one and the permissions are those of the umask; the folder is not synced (fsync), so
+   a power cut right after may bring the previous state back.
+
+`App::on_exit` is not called: the session may still go on. Nothing is repainted. Every window gets the
+messages, hidden ones too (an app in the tray), and `SessionEndPhases` drops the
+repetitions of a phase in a row: one report per phase, as long as Windows takes all the windows through
+one phase before the next. If it took them one by one (`Query`, `Ending`, `Query`, `Ending`), each window's
+would be reported; the save is idempotent, and dropping a real one would lose work.
+Both renderers go through the same `EpiIntegration::session_ending`.
+
+**For the author of an app.** Implement `on_session_end` when there is work that `App::save` does not
+write (a document, a recovery copy):
+
+- Do: write it synchronously and quickly, on this thread, at `Query` and again at `Ending` if it
+  changed. Windows gives about 5 s in all, and the save of step 2 comes after yours.
+- Don't: open a dialog; send `ViewportCommand::CancelClose` or count on any other viewport command
+  (they run in a later frame, which may not come); wait for another thread that may take long or need
+  this one; call COM objects of other threads or processes (Windows refuses, the message being sent
+  from another process).
+- Don't panic, in it or in `App::save`: they run inside the window procedure, and what comes after the
+  panic is not saved. An app with `panic = "abort"` in release (Image and Keys) ends right there; with
+  unwinding, winit holds the panic, answers -1 and raises it again later, without coming back to the save.
+- Don't treat it as a close: keep the recovery copy and the document open. After `Cancelled` the app
+  goes on as if nothing had happened.
+- An installer that needs a file in use sends the same messages with `close_app` set.
+- With a blocking native dialog open (opened from `App::ui` or `App::logic`) the call only comes when
+  the dialog returns, probably too late; winit logs a warning. Autosave is still what covers that.
+
+**Files.** `egui-winit/src/lib.rs`: the opt-in for every window (`with_session_end_events`, in
+`create_winit_window_attributes_with_startup_notify`) and the variant in the two exhaustive matches.
+`eframe/src/epi.rs`: `on_session_end`, `finish_flush`, the re-export of `SessionEnding` and
+`SessionEndPhase`. `egui-winit/src/window_settings.rs`: the minimized window. `eframe/src/native/`: `session_end.rs` (which reports are new), `run.rs` (the event is
+taken before anything else sees it), `winit_integration.rs`, `glow_integration.rs` and
+`wgpu_integration.rs` (`WinitApp::session_ending`), `epi_integration.rs`, `file_storage.rs`.
+
+**On a rebase.** A new renderer needs `WinitApp::session_ending` (it has no default, so it does not
+compile without). A window created without egui-winit's attributes does not report the end of the
+session. The tests are in `cargo test -p eframe --lib`, with `persistence`
+(`cargo xtask libs` of local-app-template runs them, on Windows). This workspace's `[patch]` names a winit
+without W45: to build here, give cargo the vendored one
+(`--config "patch.crates-io.winit.path='<path to libs/winit>'"`).
+
+`run.rs` + `session_end_tests.rs` run each real renderer in a child process, with its hidden window and
+its painter, from the message to the window geometry and the app's data on disk. wgpu uses the software
+adapter of Windows (feature `wgpu`, for its DX12 backend); glow needs an OpenGL driver, and without one
+(the CI) its test prints `NOT TESTED` and passes.
+
+### S3: the undo history belongs to the text
+
+`TextEditState` keeps the undo history by `Id`, and nothing dropped it when the application put another
+text (another note, cell, entry, a locked vault) behind the same id. No app has to call anything for the old
+text to stay out. To keep the undo across an edit of its own, made while the field does not have the focus,
+an app calls `TextEditState::record_edit` (6 below).
+
+1. **A session** is a run of consecutive passes, of one viewport, in which the field handles input with
+   the focus. It starts when the focus arrives and when the field comes back after a pass it was not shown
+   in. If the text is not the one the history ends with, undo and redo are dropped before the events of
+   that pass are handled, and the text at hand becomes the first undo point.
+2. **Within a session** a different text keeps the history: it is the application completing, masking or
+   formatting what is typed. Two exceptions drop it when the session ends (`UndoReplaced`), for a list that
+   switches the item while the field still has the focus:
+   - a text replaced right before the last pass of the session: the focus leaves on the click, as the field is
+     shown, so a list drawn before it has already switched the text in that pass;
+   - a text replaced during a press outside of the field, the pass of the release included: a list that
+     switches on the press, on a drag or on a drop. A drag or a press too long for a click leaves the focus
+     where it is, so this lasts until the session ends. A press in the field (selecting) does not count.
+3. **`password(true)`:** the history is dropped when the focus is lost, and every session starts without
+   one. It is also dropped at the next session when the field is shown revealed by then (`undo_has_password`).
+4. **Edits the widget makes without the focus** (AccessKit's `SetValue`, the paste of the PRIMARY
+   selection) go into the history, after the same check, so they can be undone and do not look like a text
+   of the application's.
+5. **`set_undoer`:** a history the application sets is not checked against the text of the next session (it may
+   end with the text before an edit of the application's own).
+6. **`TextEditState::record_edit(ctx, id, before, after)`:** the application edited the text itself (a button that
+   inserts something). `before` and `after` go into the history as one undo step, so the next session finds the
+   text it expects, and any other text still drops the history. `before` must be the field's own text, since undo
+   shows it again; if it is not the one the field left, the older history goes. Ignored for a password field.
+   - During a press outside of the field **every** change has to be recorded, each pass of a drag included, and
+     each is one undo step, within the limit of 100 (`max_undos`). One left out marks the session as in 2, and the
+     history goes with the focus. `record_edit` does not take the mark off: an item switched without a record,
+     followed by a recorded edit, would leak.
+   - It locks the `Context`: never call it inside `ui.input_mut(…)` or `ctx.data_mut(…)`.
+   - `CompletionPopup` calls it for an accepted suggestion: the click on it is a press outside of the field.
+
+There is no digest of the text: the undoer is fed the text at the end of every pass with the focus, so its
+latest state (`Undoer::latest_state`) is the text the field left, and the comparison is exact. It runs only in
+passes with the focus. The session is not the IME context of `update_ime_context`: that one also changes with
+the IME purpose, and does not see the focus lost and asked again within one pass.
+
+Known limits:
+
+- A text switched with the focus kept and the field shown in every pass (by a shortcut, say): `Ctrl+Z` still
+  brings the old one. The application calls `TextEditState::clear_undoer`. After a press outside of the field, only
+  until the focus leaves.
+- Another item whose text equals the one the field left cannot be told apart. The common case is an emptied field:
+  everything deleted in A, then the same field, empty, in B. On purpose: dropping the history of an empty text would
+  take the undo from whoever deleted everything by mistake, left and came back.
+- The same id shown in two windows with different texts: each window drops the other's history (before, they mixed).
+- A field that follows a value dragged in another control (a slider beside it) while it has the focus loses its history
+  when the focus leaves, unless the application records every change. Accepted.
+- A password field that disappears with the focus in it leaves its history in memory until the id is shown again. It
+  cannot be reached from the interface: the next session drops it first.
+
+**Files.** `egui/src/widgets/text_edit/state.rs` (`record_edit`, `begin_undo_pass`, `end_undo_pass`, `feed_undoer`, the `undo_*`
+fields, all `serde(skip)`), `builder.rs` (the calls: at the top of `handle_events`, around the two edits
+without the focus, and right before the state is stored), `completion.rs` (`record_edit`), `egui/src/util/undoer.rs` (`latest_state`, `forget`).
+
+**On a rebase.** `begin_undo_pass` must run before anything edits the text in the pass, and `end_undo_pass`
+after the last change of focus the widget makes. A new way of editing the text outside `events` needs
+`feed_undoer` before and after it. The tests are `egui/tests/text_edit_undo.rs` (`cargo xtask libs` of
+local-app-template runs them); to build here, give cargo the vendored winit as in S2.
 
 ## Local migration follow-ups (not yet committed)
 
