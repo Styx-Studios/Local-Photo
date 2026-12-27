@@ -343,11 +343,12 @@ fn a_file_chosen_goes_to_the_photo_it_was_asked_for() {
     answer.send(vec![moved.to_string_lossy().into_owned()]).unwrap();
     app.ui.toast = None;
     crate::pick::poll(&mut app, &egui::Context::default());
-    let is_at = |id: localphoto_catalog::PhotoId, file: &std::path::Path| {
-        matches!(&app.session.catalog.photo(id).unwrap().source, localphoto_catalog::Source::File { path } if std::path::Path::new(path) == file)
+    let file_of = |id: localphoto_catalog::PhotoId| match &app.session.catalog.photo(id).unwrap().source {
+        localphoto_catalog::Source::File { path } => std::path::PathBuf::from(path),
+        _ => std::path::PathBuf::new(),
     };
-    assert!(is_at(asked, &moved), "{:?}", app.ui.toast);
-    assert!(is_at(other, &dir.join("files/two.png")), "the one selected by then");
+    assert_eq!(file_of(asked), moved, "{:?}", app.ui.toast);
+    assert_eq!(file_of(other), dir.join("files/two.png"), "the one selected by then");
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }
