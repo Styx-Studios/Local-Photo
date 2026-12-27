@@ -23,7 +23,7 @@ fn channel() -> ChannelName {
 const CHOSEN: &str = "a-token-the-user-chose-0123456789";
 
 /// The app with `args`, its user folders, settings and library inside `tmp`.
-fn app(tmp: &TestTokenDir, args: &[&str]) -> Command {
+pub fn app(tmp: &TestTokenDir, args: &[&str]) -> Command {
     let mut cmd = Command::new(BIN);
     tmp.isolate(&mut cmd, &channel());
     for folder in ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"] {
@@ -156,6 +156,30 @@ fn an_unknown_option_stops_the_app_naming_only_the_option() {
             assert!(!tmp.path().join("library").exists(), "it went on to the library");
         }
     }
+}
+
+/// The token in one argument with its flag, as quotes or a wrong separator leave it.
+#[test]
+fn a_token_stuck_to_its_flag_is_said_nowhere() {
+    let (_held, port) = held_port();
+    for arg in [format!("--control-token {CHOSEN}"), format!("--control-token:{CHOSEN}"), format!("--what {CHOSEN}")] {
+        let tmp = TestTokenDir::new("stuck").unwrap();
+        let (stderr, log) = stops_with_log(&tmp, &[], &["--control", &port, &arg]);
+        for said in [&stderr, &log] {
+            assert!(!said.contains(CHOSEN), "the value is repeated");
+            assert!(said.contains(arg.split([' ', ':']).next().unwrap()), "{said}");
+        }
+        assert!(!tmp.path().join("library").exists(), "it went on to the library");
+    }
+}
+
+/// Behind it an option's name is a file's: the app gets as far as the port.
+#[test]
+fn two_dashes_end_the_options() {
+    let tmp = TestTokenDir::new("dashes").unwrap();
+    let (_held, port) = held_port();
+    let stderr = stops(&tmp, &[], &["--control", &port, "--", "--what", "--help"]);
+    assert!(stderr.contains("failed to bind") && !stderr.contains("--what"), "{stderr}");
 }
 
 #[test]

@@ -2,24 +2,72 @@
 //! (`--control-token`) and the options nobody knows. All are decided once the whole command line is
 //! read, so `--help` and `--version` win, and before anything is opened: an app asked for a control
 //! channel doesn't run without it. No message repeats a value, which may be a token in the wrong
-//! place: an argument that isn't text at all is only counted ([`text_args`]).
+//! place: an argument that isn't text at all is only counted ([`CommandLine`]).
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
-use craft_mcp::control_auth::{TOKEN_FILE_FLAG, TOKEN_FLAG, Token, take_token_flag};
+use craft_mcp::control_auth::{TOKEN_FILE_FLAG, TOKEN_FLAG, Token, option_name, take_token_flag};
 
-/// The arguments that are text, and the error for the first one that isn't (a file name of another
-/// encoding on Linux, half a character on Windows). `std::env::args` would panic on it, printing it.
-pub fn text_args(args: impl Iterator<Item = OsString>) -> (Vec<String>, Option<String>) {
-    let mut error = None;
-    let text = args.enumerate().filter_map(|(i, arg)| {
-        let text = arg.into_string().ok();
-        if text.is_none() {
-            error.get_or_insert_with(|| format!("argument {} is not valid Unicode text", i + 1));
+/// The arguments, split at the first `--`: what follows it is files, whatever their names.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommandLine {
+    /// Options, their values and files.
+    pub args: Vec<String>,
+    /// The files after `--`.
+    pub files: Vec<String>,
+    /// Why the app doesn't start, for the first argument that isn't text (a file name of another encoding on
+    /// Linux, half a character on Windows). `std::env::args` would panic on it, printing it.
+    pub not_text: Option<String>,
+}
+
+impl CommandLine {
+    /// The program's arguments, without its name.
+    pub fn new(args: impl IntoIterator<Item = OsString>) -> Self {
+        let mut line = Self::default();
+        let mut options_ended = false;
+        for (i, arg) in args.into_iter().enumerate() {
+            match arg.into_string() {
+                Ok(arg) if !options_ended && arg == "--" => options_ended = true,
+                Ok(arg) if options_ended => line.files.push(arg),
+                Ok(arg) => line.args.push(arg),
+                Err(_) => {
+                    line.not_text.get_or_insert_with(|| format!("argument {} is not valid Unicode text", i + 1));
+                }
+            }
         }
-        text
-    });
-    (text.collect(), error)
+        line
+    }
+}
+
+/// `args`, a whole command line, without `--control-token` and its value: for this app started again, which gets
+/// the token through the variable.
+pub fn without_token(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    let mut kept = Vec::new();
+    let (mut value_next, mut options_ended) = (false, false);
+    for arg in args {
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if !options_ended {
+            if arg == TOKEN_FLAG {
+                value_next = true;
+                continue;
+            }
+            if arg.to_string_lossy().split_once('=').is_some_and(|(name, _)| name == TOKEN_FLAG) {
+                continue;
+            }
+            options_ended = arg == "--";
+        }
+        kept.push(arg);
+    }
+    kept
+}
+
+/// Whether a program started the app, and not a person who would read a message box: `args`, the options of the
+/// command line, have `--control` or `--control-token`, whatever comes with them, or the environment has the
+/// channel's port (`port`), or the run is one without preferences (`no_prefs`: tests, scripts).
+pub fn started_by_a_program(args: &[String], port: Option<&OsStr>, no_prefs: bool) -> bool {
+    no_prefs || port.is_some_and(|p| !p.is_empty()) || args.iter().any(|a| matches!(option_name(a), "--control" | TOKEN_FLAG))
 }
 
 /// `--control PORT` or `--control=PORT`, given at most once.
@@ -66,16 +114,28 @@ pub fn split_token(args: Vec<String>) -> (Result<Option<Token>, String>, Vec<Str
     }
 }
 
-/// Why the app doesn't start with `arg`, when it is an option (`--…`) nobody took. Only the option's
-/// name is said, up to its first `=`. A file with such a name is given as `./--name`.
+/// Why the app doesn't start with `arg`, when it is an option (`--…`) nobody took. Only the option's name is said
+/// ([`option_name`]), never what came with it. A file with such a name is given after `--`, or as `./--name`.
 pub fn unknown_option(arg: &str) -> Option<String> {
-    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
-    match name {
-        // Still among the arguments: `split_token` has what is wrong with it.
-        TOKEN_FLAG => None,
-        TOKEN_FILE_FLAG => Some(format!("{name} is an option of `localphoto-cli`: the app takes --control-token or LOCALPHOTO_CONTROL_TOKEN")),
-        _ => name.starts_with("--").then(|| format!("unknown option `{name}`")),
+    // Still among the arguments: `split_token` has what is wrong with it.
+    if arg == TOKEN_FLAG || arg.strip_prefix(TOKEN_FLAG).is_some_and(|rest| rest.starts_with('=')) {
+        return None;
     }
+    // A token flag short of a `-` would be read as a file, and its value end up in what is said of that file.
+    let name = option_name(arg);
+    let token = |flag: &str| name.starts_with('-') && letters(name).eq_ignore_ascii_case(&letters(flag));
+    if !arg.starts_with("--") && !token(TOKEN_FLAG) && !token(TOKEN_FILE_FLAG) {
+        return None;
+    }
+    Some(match name {
+        TOKEN_FLAG => format!("{TOKEN_FLAG} takes its value as the next argument, or after `=`"),
+        TOKEN_FILE_FLAG => format!("{name} is an option of `localphoto-cli`: the app takes --control-token or LOCALPHOTO_CONTROL_TOKEN"),
+        _ => format!("unknown option `{name}`"),
+    })
+}
+
+fn letters(name: &str) -> String {
+    name.chars().filter(|c| !matches!(c, '-' | '_')).collect()
 }
 
 /// The control channel to open, if any: its port (`--control`'s, else `LOCALPHOTO_CONTROL_PORT`'s, in

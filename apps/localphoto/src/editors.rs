@@ -351,8 +351,8 @@ mod tests {
 
     #[test]
     fn a_bare_exec_name_is_found_on_the_path() {
-        let a = std::env::temp_dir().join(format!("lc-editors-a-{}", std::process::id()));
-        let b = std::env::temp_dir().join(format!("lc-editors-b-{}", std::process::id()));
+        let a = localphoto_testkit::scratch("lc-editors-a");
+        let b = localphoto_testkit::scratch("lc-editors-b");
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(b.join("photocraft"), b"").unwrap();

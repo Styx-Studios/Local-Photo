@@ -38,6 +38,8 @@ craft-desktop-theme = { workspace = true }
 # The control channel's gate and token (src/control_server.rs).
 craft-mcp = { workspace = true }
 rfd = { workspace = true }
+# The OpenGL probe, the start's record and the words for a window that could not open (src/window_gpu.rs).
+craft-platform = { workspace = true }
 
 [build-dependencies]
 # Icon + VERSIONINFO for localphoto.exe; build.rs only uses it when targeting Windows.
@@ -63,3 +65,5 @@ localphoto-testkit = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 craft-update = { workspace = true }
+# Whether standard error goes anywhere, for a refusal nobody would read (src/startup_failure.rs).
+winapi-util = "0.1.11"

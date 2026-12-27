@@ -1,6 +1,6 @@
 //! Local Photo desktop app.
 //!
-//! Usage: `localphoto [--library DIR | --memory] [--no-demo] [--control <port> [--control-token <token>]] [files or folders…]`
+//! Usage: `localphoto [--library DIR | --memory] [--no-demo] [--control <port> [--control-token <token>]] [--] [files or folders…]`
 //!
 //! The library (catalog, presets, thumbnail cache) lives in `--library DIR`, else
 //! `$LOCALPHOTO_LIBRARY`, else — with Settings ▸ General ▸ At launch set to *Ask me*, or Alt/Option
@@ -35,18 +35,23 @@ mod control_args;
 mod control_server;
 mod dialog_filter;
 mod editors;
+mod graphics_log;
 mod hdr_display;
 mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
 #[cfg(target_os = "macos")]
 mod screen_profile;
+mod startup_failure;
 mod window_gpu;
 
 use dialog_filter::FileDialogExt as _;
 use localphoto_engine::Session;
 use localphoto_ui_egui::panels::library_problem::{Launch, LibraryProblem};
+use localphoto_ui_egui::updates_ui::RestartAs;
 use localphoto_ui_egui::{LocalPhotoApp, Services, UiState};
+use startup_failure::{Audience, Cause};
+use std::process::ExitCode;
 
 /// Reverse-DNS app id: Wayland app id, `.desktop` file and hicolor icon name.
 const APP_ID: &str = "com.localphoto.app";
@@ -89,6 +94,12 @@ impl eframe::App for App {
         self.0.perf.host_frame_ms = frame.info().cpu_usage.map(|s| f64::from(s) * 1000.0);
         self.0.ui(ui);
     }
+    /// The Windows session ends: nobody will be asked anything, and there are about five seconds. What is only
+    /// in memory is written at both notices, the second time what changed since; called off, the app goes on
+    /// as it was.
+    fn on_session_end(&mut self, ending: &eframe::SessionEnding) {
+        end_session(&mut self.0, &mut self.1, ending);
+    }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // no new client from here on, and no token file left behind: on macOS both ways out of here
         // (closing the window, Quit in the menu bar) end the process without going back to `main`
@@ -115,6 +126,23 @@ impl eframe::App for App {
         // renderer that fails to start still relaunches on the next one (`window_gpu`).
         #[cfg(target_os = "macos")]
         std::process::exit(0);
+    }
+}
+
+/// What each notice of the end of the session does ([`App::on_session_end`]). The control channel stays as it is:
+/// closing it waits for its thread, and the next run on its port replaces the token file.
+fn end_session(app: &mut LocalPhotoApp, prefs: &mut PrefsWriter, ending: &eframe::SessionEnding) {
+    match ending.phase {
+        eframe::SessionEndPhase::Query | eframe::SessionEndPhase::Ending => {
+            log::info!("the session is ending ({:?})", ending.phase);
+            app.save_for_session_end(|app| {
+                app.ui.window = prefs.window_at_exit(app.ui.window);
+                if let Err(e) = prefs.save(app) {
+                    log::error!("{e}");
+                }
+            });
+        }
+        eframe::SessionEndPhase::Cancelled => log::info!("the session goes on"),
     }
 }
 
@@ -832,26 +860,27 @@ OPTIONS:
                    ~/.cache/localphoto, and removed when the app closes
   --version, --help
 
-An option that isn't listed here stops the app. A file whose name starts with -- is given as ./--name.
+An option that isn't listed here stops the app, with exit code 2. What follows -- is files, whatever their names.
 
 ENVIRONMENT:
   LOCALPHOTO_CONFIG_DIR=DIR   use this settings folder instead of the platform default (empty = no settings folder).
                    Without it, a portable.txt file next to the program puts the folder beside it (LocalPhotoData)
-  LOCALPHOTO_GPU_BACKEND=dx12|vulkan|metal|auto|off   graphics backend (default: DX12 on Windows, Metal on macOS,
+  LOCALPHOTO_GPU_BACKEND=dx12|vulkan|metal|gl|glow|auto|off   graphics backend (default: DX12 on Windows, Metal on macOS,
                    Vulkan on Linux; off = render on the CPU); else WGPU_BACKEND. LOCALPHOTO_GPU=0: CPU rendering.
   LOCALPHOTO_SAM3_DIR=DIR   the SAM 3 model for Object / Describe masks (default: <settings folder>/models/sam3;
                    optional: Local Photo offers to download it when first needed)
   LOCALPHOTO_SAM3_MIRRORS=URL,…   where to download the SAM 3 model from (base URLs, tried in order)
   LOCALPHOTO_LOG=info|debug   more log detail from Local Photo itself (default: info from Local Photo, warnings
                    from other crates); else RUST_LOG=<env_logger directives>. Records go to stderr and to
-                   <settings folder>/logs/localphoto.log (previous runs: localphoto.1.log, localphoto.2.log)
+                   <settings folder>/logs/localphoto.log (previous runs: localphoto.1.log, localphoto.2.log);
+                   graphics.log beside it says how the window's graphics were chosen
 ";
 
 /// The launch arguments' files and folders to import (absolute), and a notice for each one that
 /// is not imported (see [`localphoto_engine::import::launch_path`]; issue #374).
 fn launch_imports(args: &[String]) -> (Vec<String>, Vec<String>) {
     let cwd = std::env::current_dir().ok();
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
+    let home = localphoto_engine::host::home_dir();
     launch_imports_in(args, cwd.as_deref(), home.as_deref())
 }
 
@@ -919,33 +948,25 @@ fn open_log(logger: Option<&logging::AppLogger>, in_memory: bool) -> Option<std:
     }
 }
 
-/// The app doesn't start: `why` once on standard error and once in the log file, all there is of it
-/// for a Windows build started without a terminal. Only before the control channel is open: nothing
-/// is dropped on the way out.
-fn refuse_start(logger: Option<&logging::AppLogger>, why: &str) -> ! {
-    use std::io::Write as _;
-    if let Some(logger) = logger {
-        logger.error_in_file(why);
-    }
-    // Not `eprintln!`, which panics when standard error is a closed pipe.
-    let _ = writeln!(std::io::stderr(), "localphoto: {why}");
-    std::process::exit(2);
-}
-
 /// An isolated profile keeps the emergency crash log with its other app data. With no
 /// override (or an empty override), retain the historical system-temp location.
 fn panic_log_path_with(env: impl Fn(&str) -> Option<std::ffi::OsString>, temp: std::path::PathBuf) -> std::path::PathBuf {
     env("LOCALPHOTO_CONFIG_DIR").filter(|value| !value.is_empty()).map(std::path::PathBuf::from).unwrap_or(temp).join("localphoto-panics.log")
 }
 
-fn main() -> eframe::Result {
-    // The control token's variable leaves the environment first thing, in every mode, so no process
+fn main() -> ExitCode {
+    // Before anything else: in the copy of the app that tries the OpenGL driver this answers and never returns.
+    // This start loads OpenGL itself, as the last of its chain (`window_gpu`), so the proof has no use here.
+    let _opengl = craft_platform::graphics::answer_opengl_probe();
+    // The control token's variable leaves the environment next, in every mode, so no process
     // the app starts (the file manager, the browser, an editor, the update helper) inherits it.
     let token_variable = match control_server::channel_name() {
         Ok(name) => {
             let value = std::env::var_os(name.env_var());
-            // SAFETY: this is the first statement of `main`: no thread of this program exists yet and
-            // no static of it starts one, so nothing else reads or writes the environment.
+            // SAFETY: the only call before this one, `answer_opengl_probe`, starts a thread in the copy of the
+            // app that tries the OpenGL driver, and there it never returns; in this process it only read the
+            // arguments and the environment. So no thread of this program exists yet and no static of it
+            // starts one: nothing else reads or writes the environment.
             #[allow(unsafe_code, reason = "removing the token's variable before any thread exists")]
             unsafe {
                 std::env::remove_var(name.env_var());
@@ -958,8 +979,10 @@ fn main() -> eframe::Result {
     // Windows: the update helper is a copy of this program started with `--finish-update`.
     #[cfg(windows)]
     if let Some(result) = craft_update::self_update::finish(&craft_update::suite::LOCALPHOTO, &std::env::args_os().skip(1).collect::<Vec<_>>()) {
-        std::process::exit(i32::from(result.is_err()));
+        return if result.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
+    // From here on this is the app, run by a person: their folders and devices are its own.
+    localphoto_engine::host::connect();
     // First, so every start-up record is kept for the log file (`logging`).
     let logger = logging::install();
     localphoto_engine::guard::install_hook(panic_log_path_with(|name| std::env::var_os(name), std::env::temp_dir()));
@@ -967,10 +990,12 @@ fn main() -> eframe::Result {
         logging::record_panics(logger);
     }
     alloc_release::install();
-    let (args, not_text) = control_args::text_args(std::env::args_os().skip(1));
-    let (control_token, args) = control_args::split_token(args);
+    let line = control_args::CommandLine::new(std::env::args_os().skip(1));
+    let no_prefs = std::env::var_os("LOCALPHOTO_NO_PREFS").is_some();
+    let automated = control_args::started_by_a_program(&line.args, std::env::var_os("LOCALPHOTO_CONTROL_PORT").as_deref(), no_prefs);
+    let (control_token, args) = control_args::split_token(line.args);
     let mut control = control_args::ControlArg::default();
-    let mut refused = not_text;
+    let mut refused = line.not_text;
     let mut files = Vec::new();
     let mut seed_demo = true;
     let mut in_memory = false;
@@ -985,20 +1010,35 @@ fn main() -> eframe::Result {
             "--memory" | "--demo" => in_memory = true,
             "--version" => {
                 println!("localphoto {}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
+                return ExitCode::SUCCESS;
             }
             "-h" | "--help" => {
                 print!("{HELP}");
-                return Ok(());
+                return ExitCode::SUCCESS;
             }
-            o if o.starts_with("--") => refused = refused.or_else(|| control_args::unknown_option(o)),
-            _ => files.push(a),
+            o => match control_args::unknown_option(o) {
+                Some(why) => refused = refused.or(Some(why)),
+                // Still an option: `control_channel` says what is wrong with it.
+                None if o.starts_with("--") => {}
+                None => files.push(a),
+            },
         }
     }
-    let library_dir = library.0;
+    files.extend(line.files);
+    // (absolute: an update starts the app again from another folder)
+    let library_dir = library.0.map(|dir| std::path::absolute(&dir).unwrap_or(dir));
+    let library_variable = std::env::var_os("LOCALPHOTO_LIBRARY").filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+    let restart = if in_memory {
+        RestartAs::Memory { demo: seed_demo }
+    } else if library_dir.is_some() || library_variable.is_some() {
+        RestartAs::SameLibrary
+    } else {
+        RestartAs::Usual
+    };
     // The log file: opened after the arguments, so `--version` and `--help` leave no file behind.
     // Records logged until now are written to it first.
     let log_file = open_log(logger, in_memory);
+    let who = Audience { log: log_file.clone(), automated };
     // Before the library, the settings and the window: an argument that isn't text, an option nobody
     // knows, a port that can't be had and a token that can't be used stop the app here, with a message.
     let channel = match refused {
@@ -1014,7 +1054,11 @@ fn main() -> eframe::Result {
     });
     // From here on `main` returns only at its end, which closes the channel, and nothing of it uses
     // `eprintln!`, whose panic on a closed standard error could leave the token file behind.
-    let requests = requests.unwrap_or_else(|why| refuse_start(logger, &why));
+    let requests = match requests {
+        Ok(requests) => requests,
+        // (read as a `--memory` session reads them: a refused start leaves the settings as they are)
+        Err(why) => return who.refuse(logger, &why, || load_prefs(true).0.iter().for_each(|ui| localphoto_ui_egui::i18n::set_language(ui.language))),
+    };
     let control_handle = control.handle();
     // what the arguments name, resolved now: an empty or relative argument never becomes a drive
     // root, and a whole drive or home folder is not walked (issue #374)
@@ -1029,7 +1073,7 @@ fn main() -> eframe::Result {
     let launch = localphoto_ui_egui::panels::library_problem::launch_plan(
         in_memory,
         library_dir,
-        std::env::var_os("LOCALPHOTO_LIBRARY").filter(|p| !p.is_empty()).map(Into::into),
+        library_variable,
         prefs.as_ref().map(|u| &u.settings),
         localphoto_engine::library::default_dir(),
     );
@@ -1041,9 +1085,12 @@ fn main() -> eframe::Result {
     // the window's renderer: probed (Windows) and with a fallback chain, so a driver that can't
     // build egui's pipeline never kills the start-up
     let win_files = std::sync::Arc::new(window_files(in_memory));
-    let window_gpu::Chosen { renderer, wgpu_options, which: window_renderer, notice: window_notice } = window_gpu::choose(&win_files);
+    let graphics =
+        std::rc::Rc::new(graphics_log::GraphicsLog::start(log_file.as_deref().and_then(std::path::Path::parent), window_gpu::relaunched()));
+    let window_gpu::Chosen { renderer, wgpu_options, which: window_renderer, notice: window_notice, mut problems } =
+        window_gpu::choose(&win_files, &graphics);
     win_files.arm(window_renderer);
-    let win_files_app = win_files.clone();
+    let (win_files_app, graphics_app) = (win_files.clone(), graphics.clone());
     // the window came up: a failure after this is Local Photo stopping, not a start that failed
     let came_up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let came_up_app = came_up.clone();
@@ -1063,8 +1110,7 @@ fn main() -> eframe::Result {
         wgpu_options,
         ..Default::default()
     };
-    // the app's copy: `log_file` is still named in the message of a start that fails
-    let app_log_file = log_file.clone();
+    let app_log_file = log_file;
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut options = options;
     // winit has no file drag-and-drop on Wayland (only on X11), so dropping files from the file
@@ -1084,6 +1130,7 @@ fn main() -> eframe::Result {
             Box::new(move |cc| {
                 // the window's renderer is up (eframe calls this after creating it)
                 win_files_app.started(window_renderer);
+                graphics_app.line("The window opened");
                 came_up_app.store(true, std::sync::atomic::Ordering::Relaxed);
                 let (mut session, mut problem) = open_session(in_memory, &launch, seed_demo && files.is_empty());
                 // AI masks: the SAM 3 checkpoint (facebook/sam3) in <config>/models/sam3, or LOCALPHOTO_SAM3_DIR
@@ -1093,7 +1140,7 @@ fn main() -> eframe::Result {
                 // HDR display: SDR unless the surface, platform and display all allow HDR
                 hdr_display::report(cc.wgpu_render_state.as_ref().map(|r| r.target_format));
                 let mut app = LocalPhotoApp::new(session, services(cc, app_log_file.as_deref()));
-                app.set_startup_update_check(true);
+                app.connect_updater(restart);
                 if let Some(ui) = prefs {
                     app.ui = ui;
                 }
@@ -1184,22 +1231,31 @@ fn main() -> eframe::Result {
                 eframe::Error::AppCreation(m) => m.to_string(),
                 e => e.to_string(),
             };
-            stopped_while_running(&stopped_text(&what, lost.as_deref()), log_file.as_deref());
+            who.stopped(&stopped_text(&what, lost.as_deref()));
+            return ExitCode::FAILURE;
         }
-        return stopped;
+        return ExitCode::SUCCESS;
     }
     // a panic that still escaped the renderer's start (the probe and error handler should
     // prevent it): an error like any other failed start
     let started = started.unwrap_or_else(|_| Err(eframe::Error::AppCreation("the window's renderer panicked while starting".into())));
     if let Err(e) = &started {
+        graphics.line(&format!("{} could not open the window: {e}", window_renderer.name()));
         // the renderer never came up: start again, which tries the next one in the chain
         if window_gpu::relaunch_after_failure(&win_files, &control_handle) {
             log::error!("Local Photo could not open its window with {}: {e}; trying the next renderer", window_renderer.name());
-            return Ok(());
+            return ExitCode::SUCCESS;
         }
-        startup_failed(&e.to_string(), log_file.as_deref());
+        let cause = match e {
+            eframe::Error::Winit(_) | eframe::Error::WinitEventLoop(_) => Cause::Other,
+            _ => Cause::Graphics { chosen: window_gpu::only_choice() },
+        };
+        problems.push(format!("The {} renderer failed ({e}).", window_renderer.name()));
+        let why = if cause == Cause::Other { e.to_string() } else { problems.join("\n") };
+        who.did_not_open(cause, &why, graphics.path());
+        return ExitCode::FAILURE;
     }
-    started
+    ExitCode::SUCCESS
 }
 
 /// What to tell the user when Local Photo stopped while running (`error`), and why when the GPU
@@ -1214,49 +1270,21 @@ fn stopped_text(error: &str, lost: Option<&str>) -> String {
     }
 }
 
-/// Local Photo stopped while its window was up: say so in the log and in a native message box
-/// naming the log file (as [`startup_failed`] does for a start that failed).
-fn stopped_while_running(text: &str, log_file: Option<&std::path::Path>) {
-    log::error!("Local Photo stopped: {text}");
-    if std::env::var_os("LOCALPHOTO_NO_PREFS").is_some() {
-        return; // tests and scripts: no dialog to click away
-    }
-    let (title, text) = localphoto_ui_egui::i18n::stopped_message(text, log_file.map(|p| p.display().to_string()).as_deref());
-    let _ = rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Error)
-        .set_title(title)
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
-}
-
-/// The window could not start (e.g. no usable graphics device): say so in the log and in a native
-/// message box naming the log file, instead of exiting without a trace — the release builds have
-/// no console on Windows, and an app started from Finder shows no standard error (issue #260).
-fn startup_failed(error: &str, log_file: Option<&std::path::Path>) {
-    log::error!("Local Photo could not open its window: {error}");
-    if std::env::var_os("LOCALPHOTO_NO_PREFS").is_some() {
-        return; // tests and scripts: no dialog to click away
-    }
-    let (title, text) = localphoto_ui_egui::i18n::startup_failed_message(error, log_file.map(|p| p.display().to_string()).as_deref());
-    let _ = rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Error)
-        .set_title(title)
-        .set_description(text)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
     fn dir(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("lc-app-prefs-{tag}-{}", std::process::id()));
+        let d = localphoto_testkit::scratch(&format!("lc-app-prefs-{tag}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn main_answers_the_opengl_probe_first() {
+        assert_eq!(craft_platform::graphics::main_answers_first(include_str!("main.rs")), Ok(()));
     }
 
     /// Issue #374: launch arguments that would walk a whole drive or home folder are reported,
@@ -1313,6 +1341,55 @@ mod tests {
         let saved: UiState = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.settings.recent_libraries, ["/gone/b"]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Both notices of a session that ends, with an adjustment being dragged and settings changed since the last
+    /// write; and one that is called off, after which the app goes on.
+    #[test]
+    fn the_end_of_the_session_writes_the_library_and_the_settings() {
+        let d = dir("session-end");
+        let library = d.join("library");
+        let path = d.join("ui.json");
+        let mut session = Session::new().with_fs();
+        session.open_library(&library, true).unwrap();
+        let mut app = LocalPhotoApp::new(session, Services::default());
+        let mut prefs = PrefsWriter { path: Some(path.clone()), ..Default::default() };
+        let photo = app.session.catalog.photos().next().unwrap().id;
+        app.run("library.select", serde_json::json!({"ids": [photo.0]})).unwrap();
+        app.run("develop.beginInteraction", serde_json::json!({"label": "Exposure"})).unwrap();
+        app.run("develop.set", serde_json::json!({"values": {"light.exposure": 1.5}})).unwrap();
+        app.ui.settings.recent_libraries = vec!["/gone/a".into()];
+        for phase in [eframe::SessionEndPhase::Query, eframe::SessionEndPhase::Ending] {
+            end_session(&mut app, &mut prefs, &eframe::SessionEnding::new(phase));
+        }
+        assert!(app.ui.dialog.is_none() && app.quit_prompt.is_none(), "nobody would answer");
+        let saved: UiState = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.settings.recent_libraries, ["/gone/a"]);
+        end_session(&mut app, &mut prefs, &eframe::SessionEnding::new(eframe::SessionEndPhase::Cancelled));
+        app.run("photo.rate", serde_json::json!({"rating": 3})).unwrap();
+        // As the next start finds it: this one is killed, it closes nothing.
+        let edited = app.session.develop_of(photo).unwrap();
+        std::mem::forget(app.session.library.take());
+        let copy = d.join("copy");
+        copy_folder(&library, &copy);
+        let mut next = Session::new().with_fs();
+        next.open_library(&copy, false).unwrap();
+        assert_eq!(next.develop_of(photo).unwrap().light.exposure, edited.light.exposure);
+        assert!((edited.light.exposure - 1.5).abs() < 1e-6, "{}", edited.light.exposure);
+    }
+
+    /// `from`, without the lock its session still holds.
+    fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_folder(&entry.path(), &target);
+            } else if entry.file_name() != "catalog.lock" {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
     }
 
     /// Issue #103: a damaged ui.json (which holds the library location) is kept aside and

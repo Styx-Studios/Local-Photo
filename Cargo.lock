@@ -1319,8 +1319,12 @@ dependencies = [
  "async-channel",
  "async-io",
  "async-process",
+ "eframe",
  "egui",
  "futures-lite",
+ "log",
+ "rfd",
+ "winapi-util",
  "zbus",
 ]
 
@@ -3660,6 +3664,7 @@ dependencies = [
  "chrono",
  "craft-desktop-theme",
  "craft-mcp",
+ "craft-platform",
  "craft-update",
  "eframe",
  "egui",
@@ -3677,6 +3682,7 @@ dependencies = [
  "pollster 1.0.1",
  "rfd",
  "serde_json",
+ "winapi-util",
  "winit",
  "winresource",
  "zbus",
@@ -3692,6 +3698,7 @@ dependencies = [
  "localphoto-geom",
  "localphoto-meta",
  "localphoto-raw",
+ "localphoto-testkit",
  "log",
  "proptest",
  "serde",
@@ -3713,6 +3720,7 @@ dependencies = [
  "localphoto-merge",
  "localphoto-raster",
  "localphoto-sysmem",
+ "localphoto-testkit",
  "localphoto-ui-egui",
  "serde_json",
 ]
@@ -3937,6 +3945,7 @@ dependencies = [
  "localphoto-codecs",
  "localphoto-engine",
  "localphoto-raster",
+ "localphoto-testkit",
  "log",
  "serde_json",
 ]

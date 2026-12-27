@@ -2,6 +2,7 @@
 //! behind the suite's gate. Every token lives in a `TestTokenDir`, removed when the test ends, never
 //! in the user's profile; no test reads `LOCALPHOTO_CONTROL_TOKEN` or the default port.
 
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use craft_mcp::control_auth::testing::TestTokenDir;
@@ -271,6 +272,14 @@ fn the_token_file_lives_as_long_as_the_channel() {
     drop(control);
 }
 
+/// The token file goes before the port is let go: an app that takes the port next writes its own there.
+#[test]
+fn the_token_file_goes_before_the_port() {
+    let open = include_str!("../control_server.rs").split_once("struct Open {").unwrap().1.split_once('}').unwrap().0;
+    let place = |field: &str| open.find(field).unwrap_or_else(|| panic!("no {field} in {open}"));
+    assert!(place("_token: ServerToken") < place("_accepting: AcceptLoop"), "fields drop in the order they are written");
+}
+
 #[test]
 fn a_taken_port_is_not_opened() {
     let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -299,6 +308,13 @@ fn handing_the_channel_over_lets_the_port_go_and_passes_the_variable_on() {
     assert!(bind(port, WAIT).is_ok(), "the port was let go");
     let variable = channel_name().unwrap().env_var();
     assert!(next.get_envs().any(|(k, v)| k == variable.as_str() && v == Some(&value)));
+    // The token of `--control-token` wins over it here as it did there, and is on no command line.
+    let chosen = std::ffi::OsString::from("a-token-given-by-option-0123456789");
+    let control = Control::new(Some(value));
+    control.0.flag.set(chosen.clone()).unwrap();
+    let mut next = Command::new("localphoto");
+    control.handle().hand_over(&mut next);
+    assert!(next.get_envs().any(|(k, v)| k == variable.as_str() && v == Some(&chosen)));
     // Without one, nothing is set.
     let mut next = Command::new("localphoto");
     Control::new(None).handle().hand_over(&mut next);

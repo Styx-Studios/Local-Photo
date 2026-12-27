@@ -11,6 +11,9 @@
 //!   renderer last; [`relaunch_after_failure`] starts that next launch right away.
 //! - The renderer that worked is remembered (`<config>/window-renderer`, Windows only) and tried
 //!   first next time. `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`) forces one.
+//! - What each step came to is in `graphics.log` ([`crate::graphics_log`]).
+//!
+//! The suite's own start (`craft_platform::graphics::Launch`) is not used: `AGENTS.md` says why.
 
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupExisting};
 use eframe::wgpu;
@@ -18,6 +21,10 @@ use localphoto_engine::gpu::backend::{self, Backends, WindowRenderer};
 use std::path::PathBuf;
 
 use crate::control_server::Handle;
+use crate::graphics_log::GraphicsLog;
+
+/// The variable that chooses the window's renderer; wgpu's own `WGPU_BACKEND` stands in for it.
+pub const BACKEND_VAR: &str = "LOCALPHOTO_GPU_BACKEND";
 
 /// Environment variable counting automatic relaunches after a failed start (bounds the chain).
 const RETRY_VAR: &str = "LOCALPHOTO_WINDOW_RETRY";
@@ -31,6 +38,8 @@ pub struct Chosen {
     pub which: WindowRenderer,
     /// For the user: the last start failed with another renderer, or one failed now.
     pub notice: Option<String>,
+    /// The renderers that failed before this one, with their errors.
+    pub problems: Vec<String>,
 }
 
 /// Files under the settings folder (`None` dir: write nothing — `--memory`, `LOCALPHOTO_NO_PREFS`).
@@ -87,17 +96,24 @@ impl Files {
 }
 
 /// The renderer for this start: see the module docs.
-pub fn choose(files: &Files) -> Chosen {
-    let forced =
-        backend::forced_window_renderer(std::env::var("LOCALPHOTO_GPU_BACKEND").ok().as_deref(), std::env::var("WGPU_BACKEND").ok().as_deref());
+pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
+    let forced = backend::forced_window_renderer(std::env::var(BACKEND_VAR).ok().as_deref(), std::env::var("WGPU_BACKEND").ok().as_deref());
     let failed = files.take_failed();
     let remembered = if cfg!(windows) { Files::read(files.remembered()) } else { None };
     let compiled = wgpu::Instance::enabled_backend_features();
     let os = std::env::consts::OS;
     let order = backend::window_renderer_order(forced, remembered, failed, os, compiled, true);
     let mut problems = Vec::new();
+    let named = |r: Option<WindowRenderer>| r.map_or("none", WindowRenderer::name);
+    let names = order.iter().map(|r| r.name()).collect::<Vec<_>>().join(", ");
+    record.line(&format!(
+        "Order: {names} (chosen by hand: {}, worked last time: {}, stopped the last start: {})",
+        named(forced),
+        named(remembered),
+        named(failed)
+    ));
     let chosen = if cfg!(windows) {
-        pick_probed(&order, &mut problems)
+        pick_probed(&order, &mut problems, files, record)
     } else if forced == Some(WindowRenderer::Glow) || (forced.is_none() && failed.is_some_and(|f| f != WindowRenderer::Glow)) {
         // elsewhere eframe's own wgpu set-up stays the default; glow after a failed start
         Some((WindowRenderer::Glow, None))
@@ -106,7 +122,8 @@ pub fn choose(files: &Files) -> Chosen {
     };
     let (which, existing) = chosen.unwrap_or((WindowRenderer::Glow, None));
     let notice = user_notice(failed, forced, &problems, which);
-    log::info!("window: renderer {} (order {:?})", which.name(), order.iter().map(|r| r.name()).collect::<Vec<_>>());
+    log::info!("window: renderer {} (order {names})", which.name());
+    record.line(&format!("Opening the window with {}", which.name()));
     let mut wgpu_options = base_options();
     let renderer = match (which, existing) {
         (WindowRenderer::Glow, _) => eframe::Renderer::Glow,
@@ -121,7 +138,16 @@ pub fn choose(files: &Files) -> Chosen {
             eframe::Renderer::Wgpu
         }
     };
-    Chosen { renderer, wgpu_options, which, notice }
+    Chosen { renderer, wgpu_options, which, notice, problems }
+}
+
+/// The variable that chose the window's renderer, where the choice left nothing else to try: on Windows the
+/// others of the chain come after the chosen one.
+pub fn only_choice() -> Option<&'static str> {
+    if cfg!(windows) {
+        return None;
+    }
+    [BACKEND_VAR, "WGPU_BACKEND"].into_iter().find(|name| std::env::var(name).ok().as_deref().and_then(WindowRenderer::parse).is_some())
 }
 
 /// What to tell the user about the window's renderer. A renderer that failed its probe is skipped
@@ -138,7 +164,7 @@ fn user_notice(failed: Option<WindowRenderer>, forced: Option<WindowRenderer>, p
              (see docs/gpu-pipeline.md → Troubleshooting).",
             which.name(),
             app = "Local Photo",
-            var = "LOCALPHOTO_GPU_BACKEND",
+            var = BACKEND_VAR,
         )
     })
 }
@@ -156,16 +182,37 @@ pub fn base_options() -> WgpuConfiguration {
 }
 
 /// The first renderer of `order` that probes cleanly (glow is taken without a probe).
-fn pick_probed(order: &[WindowRenderer], problems: &mut Vec<String>) -> Option<(WindowRenderer, Option<WgpuSetupExisting>)> {
+fn pick_probed(
+    order: &[WindowRenderer],
+    problems: &mut Vec<String>,
+    files: &Files,
+    record: &GraphicsLog,
+) -> Option<(WindowRenderer, Option<WgpuSetupExisting>)> {
+    pick(order, problems, files, record, probe)
+}
+
+/// [`pick_probed`] with the `probe` given (tests).
+fn pick<P>(
+    order: &[WindowRenderer],
+    problems: &mut Vec<String>,
+    files: &Files,
+    record: &GraphicsLog,
+    probe: impl Fn(Backends, &GraphicsLog) -> Result<P, String>,
+) -> Option<(WindowRenderer, Option<P>)> {
     for &r in order {
+        // Before the driver is touched: one that ends the process while it is probed is then tried last at the
+        // next start, instead of ending every start the same way without a word.
+        files.arm(r);
         match r {
             WindowRenderer::Glow => return Some((r, None)),
             WindowRenderer::Wgpu(b) => {
-                let probed = std::panic::catch_unwind(|| probe(b)).unwrap_or_else(|_| Err("panicked".into()));
-                match probed {
+                record.line(&format!("Trying {}", r.name()));
+                let tried = std::panic::AssertUnwindSafe(|| probe(b, record));
+                match std::panic::catch_unwind(tried).unwrap_or_else(|_| Err("panicked".into())) {
                     Ok(e) => return Some((r, Some(e))),
                     Err(e) => {
                         log::error!("window: the {} renderer failed: {e}", r.name());
+                        record.line(&format!("{} failed: {e}", r.name()));
                         problems.push(format!("The {} renderer failed ({e}).", r.name()));
                     }
                 }
@@ -176,7 +223,7 @@ fn pick_probed(order: &[WindowRenderer], problems: &mut Vec<String>) -> Option<(
 }
 
 /// Create a device on `backends` and build egui's pipeline on it; any wgpu error is returned.
-fn probe(backends: Backends) -> Result<WgpuSetupExisting, String> {
+fn probe(backends: Backends, record: &GraphicsLog) -> Result<WgpuSetupExisting, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
         flags: backend::instance_flags_from_env(wgpu::InstanceFlags::from_build_config().with_env()),
@@ -189,13 +236,15 @@ fn probe(backends: Backends) -> Result<WgpuSetupExisting, String> {
         ..Default::default()
     }))
     .map_err(|e| format!("no adapter: {e}"))?;
-    let base = if adapter.get_info().backend == wgpu::Backend::Gl { wgpu::Limits::downlevel_webgl2_defaults() } else { wgpu::Limits::default() };
+    let info = adapter.get_info();
+    record.line(&format!("{} ({:?}), driver {} {}", info.name, info.device_type, info.driver, info.driver_info));
+    let base = if info.backend == wgpu::Backend::Gl { wgpu::Limits::downlevel_webgl2_defaults() } else { wgpu::Limits::default() };
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("egui wgpu device"),
         required_limits: wgpu::Limits { max_texture_dimension_2d: 8192, ..base },
         ..Default::default()
     }))
-    .map_err(|e| format!("{}: no device: {e}", adapter.get_info().name))?;
+    .map_err(|e| format!("{}: no device: {e}", info.name))?;
     install_error_handler(&device);
     check_pipeline(&device, |d| {
         drop(eframe::egui_wgpu::Renderer::new(d, wgpu::TextureFormat::Bgra8Unorm, eframe::egui_wgpu::RendererOptions::default()));
@@ -252,7 +301,8 @@ pub fn relaunch_after_failure(files: &Files, control: &Handle) -> bool {
 /// This app started once more with the same arguments, given the `control` channel, closed here.
 fn next_start(exe: PathBuf, tries: u32, control: &Handle) -> std::process::Command {
     let mut next = std::process::Command::new(exe);
-    next.args(std::env::args_os().skip(1)).env(RETRY_VAR, (tries + 1).to_string());
+    // `hand_over` passes the token on, whichever way it came: not on a command line, where others read it.
+    next.args(crate::control_args::without_token(std::env::args_os().skip(1))).env(RETRY_VAR, (tries + 1).to_string());
     control.hand_over(&mut next);
     next
 }
@@ -263,7 +313,7 @@ mod tests {
     use super::*;
 
     fn dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("app-window-gpu-{tag}-{}", std::process::id()));
+        let d = localphoto_testkit::scratch(&format!("app-window-gpu-{tag}"));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -305,6 +355,28 @@ mod tests {
         none.arm(dx);
         assert!(!none.armed() && !relaunch_after_failure(&none, &Handle::default()));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A driver that ends the process while it is probed leaves no error behind: the marker of the renderer being
+    /// tried is there before its probe, so the next start knows and tries it last.
+    #[test]
+    fn the_renderer_being_probed_is_marked_before_its_driver_is_touched() {
+        let d = dir("probing");
+        let files = Files::new(Some(d.clone()));
+        let record = GraphicsLog::start(Some(&d), false);
+        let order = [WindowRenderer::Wgpu(Backends::DX12), WindowRenderer::Wgpu(Backends::VULKAN), WindowRenderer::Glow];
+        let mut problems = Vec::new();
+        let chosen = pick(&order, &mut problems, &files, &record, |b, _| {
+            assert_eq!(Files::read(files.marker()), Some(WindowRenderer::Wgpu(b)), "what the next start would find");
+            Err::<(), _>("no adapter".to_string())
+        });
+        assert_eq!(chosen, Some((WindowRenderer::Glow, None)));
+        assert_eq!(files.take_failed(), Some(WindowRenderer::Glow));
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        let log = std::fs::read_to_string(record.path().unwrap()).unwrap();
+        for line in ["Trying dx12", "dx12 failed: no adapter", "Trying vulkan"] {
+            assert!(log.lines().any(|l| l == line), "{line:?} missing from {log:?}");
+        }
     }
 
     /// #1624: a renderer skipped by the probe (DX12 → Vulkan) is no pop-up; a died start or a

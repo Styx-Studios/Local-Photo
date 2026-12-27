@@ -30,6 +30,9 @@ craft-palette = { path = "libs/craft-libs/crates/palette/" }
 # Shared MCP plumbing of the suite (stdio server skeleton, script/batch steps and the automation
 # root flags); source of truth in local-libs, vendored here and replicated by its sync.ps1.
 craft-mcp = { path = "libs/craft-libs/crates/mcp/" }
+# The OpenGL driver is tried in a copy of the app, and what the person is told when no window opens. The start itself
+# is this app's own (apps/localphoto/src/window_gpu.rs).
+craft-platform = { path = "libs/craft-libs/crates/platform/", features = ["eframe"] }
 craft-window = { path = "libs/craft-libs/crates/window/", features = ["egui"] }
 # Test helper: Tab reaches every input widget of a screen (dev-dependency only); source of truth in local-libs.
 craft-a11y = { path = "libs/craft-libs/crates/a11y/" }

@@ -96,3 +96,72 @@ fn an_unknown_option_is_named_without_its_value() {
         assert_eq!(unknown_option(file), None);
     }
 }
+
+/// The token stuck to its flag in one argument, as a shell's quotes or a wrong separator leave it.
+#[test]
+fn a_token_in_the_same_argument_as_its_flag_is_not_said() {
+    for between in [" ", ":", "\t", "\n", ""] {
+        for flag in ["--control-token", "--control_token", "-control-token", "--control-token-file", "--what"] {
+            if between.is_empty() && flag == "--what" {
+                continue; // nothing tells where that name ends
+            }
+            let arg = format!("{flag}{between}{CHOSEN}");
+            let (token, rest) = split_token(strings(&["--control", "7980", &arg]));
+            assert_eq!((token, rest.len()), (Ok(None), 3), "{arg:?} is not the flag");
+            let e = unknown_option(&arg).unwrap_or_else(|| panic!("{arg:?} is taken for a file"));
+            assert!(!e.contains(CHOSEN) && e.contains(flag), "{arg:?}: {e}");
+        }
+    }
+}
+
+#[test]
+fn what_follows_two_dashes_is_files() {
+    let line = |args: &[&str]| CommandLine::new(args.iter().map(OsString::from));
+    let split = line(&["--memory", "a.jpg", "--", "--help", "--", "b.jpg"]);
+    assert_eq!((split.args, split.files, split.not_text), (strings(&["--memory", "a.jpg"]), strings(&["--help", "--", "b.jpg"]), None));
+    // An option before it has no value: its own error, not a library named `--`.
+    assert_eq!(line(&["--control", "--", "7980"]).args, ["--control"]);
+}
+
+#[test]
+fn an_argument_that_is_not_text_is_counted() {
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt as _;
+        OsString::from_wide(&[0x61, 0xD800, 0x2E, 0x6A])
+    };
+    #[cfg(not(windows))]
+    let name = {
+        use std::os::unix::ffi::OsStringExt as _;
+        OsString::from_vec(vec![0x61, 0xFF, 0x2E, 0x6A])
+    };
+    for (args, place) in [(vec![name.clone()], 1), (vec!["--".into(), "a.jpg".into(), name], 3)] {
+        assert_eq!(CommandLine::new(args).not_text, Some(format!("argument {place} is not valid Unicode text")));
+    }
+}
+
+/// The next start has the token from the variable; the rest of its command line is the same.
+#[test]
+fn an_app_started_again_has_no_token_on_its_command_line() {
+    let os = |args: &[&str]| args.iter().map(OsString::from).collect::<Vec<_>>();
+    let stuck = format!("--control-token={CHOSEN}");
+    for given in [&["--control", "7980", "--control-token", CHOSEN, "a.jpg"][..], &["--control", "7980", &stuck, "a.jpg"]] {
+        assert_eq!(without_token(os(given)), os(&["--control", "7980", "a.jpg"]));
+    }
+    let files = ["--memory", "--", "--control-token", "a.jpg"];
+    assert_eq!(without_token(os(&files)), os(&files), "after `--` it is a file");
+}
+
+/// A wrong port, and a token without a port or a value, are a program's too.
+#[test]
+fn what_says_that_a_program_started_the_app() {
+    let token = format!("--control-token={CHOSEN}");
+    for args in [&["--control", "7980"][..], &["a.jpg", "--control=no"], &["--what", "--control"], &["--control-token", CHOSEN], &[&token]] {
+        assert!(started_by_a_program(&strings(args), None, false), "{args:?}");
+    }
+    for args in [&["a.jpg"][..], &[], &["--controls"], &["--what"]] {
+        assert!(!started_by_a_program(&strings(args), Some(OsStr::new("")), false), "{args:?}");
+        assert!(started_by_a_program(&strings(args), Some(OsStr::new("7980")), false), "{args:?}");
+        assert!(started_by_a_program(&strings(args), None, true), "{args:?} without preferences");
+    }
+}

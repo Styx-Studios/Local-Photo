@@ -18,13 +18,13 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpListener};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use craft_mcp::control_auth::{AcceptLoop, AuthLimits, ChannelName, Gate, GateEvent, ServerToken, Token};
+use craft_mcp::control_auth::{AcceptLoop, AuthLimits, ChannelName, ControlStream, Gate, GateEvent, ServerToken, Token};
 use localphoto_ui_egui::ControlRequest;
 use serde_json::{Value, json};
 
@@ -84,11 +84,12 @@ fn auth_limits() -> AuthLimits {
     AuthLimits { max_authenticated: MAX_CONNECTIONS, idle_timeout: Some(IDLE_TIMEOUT), write_timeout: Some(WRITE_TIMEOUT), ..AuthLimits::default() }
 }
 
-/// The open channel: the accept loop and the run's token. Field order is drop order: the loop
-/// stops before the token file goes.
+/// The open channel: the run's token and the accept loop. Field order is drop order: the token file goes
+/// while the port is still this app's. The other way round, an app that takes the port in between writes its
+/// own token there, and this one would remove it.
 struct Open {
-    _accepting: AcceptLoop,
     _token: ServerToken,
+    _accepting: AcceptLoop,
 }
 
 /// The app's control channel, open or not. `main` keeps it: dropping it closes the channel, which
@@ -103,6 +104,8 @@ pub struct Handle {
     open: Arc<Mutex<Option<Open>>>,
     /// What `main` took out of the environment, for an app that takes this one's place.
     variable: Option<OsString>,
+    /// The token of `--control-token`, for the same app: it is not on that one's command line.
+    flag: Arc<OnceLock<OsString>>,
 }
 
 impl Handle {
@@ -117,7 +120,7 @@ impl Handle {
     /// and the token file are let go, and the token's variable is handed on.
     pub fn hand_over(&self, command: &mut Command) {
         self.close();
-        if let (Some(value), Ok(name)) = (&self.variable, channel_name()) {
+        if let (Some(value), Ok(name)) = (self.flag.get().or(self.variable.as_ref()), channel_name()) {
             command.env(name.env_var(), value);
         }
     }
@@ -133,7 +136,7 @@ impl Control {
     /// A closed channel. `variable` is the value of `LOCALPHOTO_CONTROL_TOKEN`, which `main` took out
     /// of the environment first thing; it is looked at only when the channel opens without a flag.
     pub fn new(variable: Option<OsString>) -> Self {
-        Self(Handle { open: Arc::default(), variable })
+        Self(Handle { variable, ..Handle::default() })
     }
 
     pub fn handle(&self) -> Handle {
@@ -151,6 +154,10 @@ impl Control {
         if flag.is_none() {
             // Before the port is taken; `establish` reads it the same way.
             name.token_from_variable(variable.clone()).map_err(|e| no_token(port, &e))?;
+        }
+        if let Some(token) = &flag {
+            // Set once: the channel is opened once.
+            let _ = self.0.flag.set(token.as_str().into());
         }
         let listener = bind(port, patience)?;
         self.serve(listener, auth_limits(), |listener| ServerToken::establish_with_variable(&name, listener, flag, variable))
@@ -173,12 +180,11 @@ impl Control {
         }
         let (tx, requests) = channel::<ControlRequest>();
         let ui: Arc<OnceLock<egui::Context>> = Arc::default();
-        let idle = limits.idle_timeout;
         let gate = Gate::with_limits(token.token().clone(), limits).on_event(reporter());
         let (refusing, window) = (gate.clone(), Arc::clone(&ui));
         let accepting = gate
             .spawn(listener, move |reader, stream| {
-                serve_connection(&refusing, reader, stream, idle, |method, params| {
+                serve_connection(&refusing, reader, stream, |method, params| {
                     let (req, rrx) = ControlRequest::new(method, params);
                     let state = Arc::clone(&req.state);
                     tx.send(req).ok()?;
@@ -200,7 +206,7 @@ impl Control {
             Some(file) => log::info!("control token in {}", file.display()),
             None => log::info!("control token chosen with --control-token or LOCALPHOTO_CONTROL_TOKEN"),
         }
-        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { _accepting: accepting, _token: token });
+        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { _token: token, _accepting: accepting });
         Ok(Requests { requests, ui })
     }
 }
@@ -370,37 +376,15 @@ fn read_bounded_line(reader: &mut impl BufRead, buf: &mut Vec<u8>, max: usize) -
 }
 
 /// Serve one authenticated client until it leaves, the app does, or it sends what is not a request.
-///
-/// Reads and writes go through the one `stream` (`&TcpStream` is `Read` and `Write`), not the pair
-/// the gate hands over: on Windows `reader`'s socket, a `try_clone`, is an inheritable handle, so
-/// every program the app starts while a client is connected (a link in the browser, Show in
-/// Explorer, an external editor) would keep a copy of the connection, and the client would see the
-/// app close only when that program exits.
 fn serve_connection(
     gate: &Gate,
-    reader: BufReader<TcpStream>,
-    mut stream: TcpStream,
-    idle: Option<Duration>,
+    mut reader: BufReader<ControlStream>,
+    mut stream: ControlStream,
     handle: impl FnMut(String, Value) -> Option<Value>,
 ) {
-    // What came with the handshake and is already out of the socket.
-    let early = reader.buffer().to_vec();
-    drop(reader);
-    // The gate set it on `reader`'s handle; on Windows the two don't share it.
-    if let Err(e) = stream.set_read_timeout(idle) {
-        log::warn!("control connection closed: could not set its idle timeout: {e}");
-        return;
+    if let Some(why) = serve_lines(&mut reader, &mut stream, handle) {
+        gate.refuse_and_close(&mut reader, &mut stream, &why);
     }
-    let refused = serve_lines(&mut BufReader::new(early.as_slice().chain(&stream)), &mut &stream, handle);
-    if let Some(why) = refused
-        && let Ok(copy) = stream.try_clone()
-    {
-        // A copy again, for the moment it takes to say why and let the client read it.
-        gate.refuse_and_close(&mut BufReader::new(copy), &mut stream, &why);
-    }
-    // Ends the connection itself, not just this handle: a program started during the handshake has
-    // a copy too. Fails when the client is gone.
-    let _ = stream.shutdown(Shutdown::Write);
 }
 
 /// Serve requests from `reader`, answering on `out`, until the peer closes, `handle` returns `None`
