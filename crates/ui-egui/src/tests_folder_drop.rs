@@ -324,7 +324,9 @@ fn dont_ask_again_moves_the_next_drop_at_once() {
     let target = folder_row(&h, &home).unwrap();
     drop_beach(&mut h, dunes, target);
     assert!(h.app.ui.dialog.is_none(), "not asked");
-    assert!(home.join("dunes.png").is_file(), "moved at once");
+    // What the app said tells a drop that missed the row (nothing new) from a file that would not move.
+    let dropped_on = folder_row(&h, &home);
+    assert!(home.join("dunes.png").is_file(), "moved at once: {:?}, dropped at {target:?}, now {dropped_on:?}", toast(&h));
     let _ = std::fs::remove_dir_all(&root);
 }
 
