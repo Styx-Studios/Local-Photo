@@ -236,6 +236,28 @@ fn sidecars_a_closed_library_could_not_write_are_told() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The buttons in Settings say why the library can't be switched now.
+#[test]
+fn a_switch_refused_in_settings_says_why() {
+    const T: std::time::Duration = std::time::Duration::from_secs(120);
+    let services = Services { pick_folder: Some(Box::new(|| None)), ..Default::default() };
+    let app = LocalPhotoApp::new(localphoto_engine::Session::with_demo(), services);
+    let mut h = crate::headless::Headless::new(app, [1300.0, 1000.0], 1.0);
+    let r = h.request("engine.execute", json!({"command": "app.settings", "params": {"tab": "general"}}), T);
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(h.settle(T));
+    h.app.merge.batch.push_back(Vec::new());
+    for button in ["button:settingsOpenLibrary", "button:settingsNewLibrary"] {
+        h.app.ui.toast = None;
+        let r = h.request("ui.clickWidget", json!({"id": button}), T);
+        assert_eq!(r["ok"], true, "{button}: {r}");
+        assert!(h.step_until(T, |h| h.app.ui.toast.is_some()), "{button}: nothing was said");
+        let said = h.app.ui.toast.as_ref().map(|(text, _, _)| text.clone()).unwrap_or_default();
+        assert!(said.contains("wait for the merge"), "{button}: {said}");
+    }
+    h.app.merge.batch.clear();
+}
+
 fn recent_submenu(app: &LocalPhotoApp) -> Vec<crate::menubar::MenuNode> {
     use crate::menubar::MenuNode;
     let bar = crate::menubar::menu_bar(app);
