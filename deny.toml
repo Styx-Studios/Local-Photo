@@ -109,6 +109,7 @@ ignore = [
     # zbus 6 below 6.9 has the fix one update away, so [bans] refuses it.
     { id = "RUSTSEC-2026-0724", reason = "zbus 5 denial of service by a local peer on Linux; no fixed 5.x, accesskit_unix needs 5" },
 # <<< common
+    # (zbus, above: in Photo a failed read of the monitor's profile keeps the last one, `apps/localphoto/src/colord.rs`)
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; sem vulnerabilidade, vem do código do app, não do craft-update (jiff)" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained (ab_glyph, texto do engine); sem versão segura e sem vulnerabilidade, só abandono" },
 ]
