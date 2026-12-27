@@ -1603,6 +1603,49 @@ fn lossy_dng_export_scales_and_shrinks() {
     let _ = std::fs::remove_dir_all(&src);
 }
 
+/// Six photos on disk whose sidecars wait, as at the end of the system's session.
+fn six_sidecars_waiting(tag: &str) -> (PathBuf, Session) {
+    let src = temp_dir(tag);
+    for i in 0..6 {
+        write_png(&src.join(format!("{i}.png")), i);
+    }
+    let mut s = Session::new().with_fs();
+    s.execute("library.import", &json!({"paths": [src.to_string_lossy()]})).unwrap();
+    s.execute("library.xmpPreferences", &json!({"autoWrite": true})).unwrap();
+    let ids: Vec<u64> = s.catalog.photos().map(|p| p.id.0).collect();
+    s.defer_sidecars = true;
+    s.execute("photo.rate", &json!({"ids": ids, "rating": 4})).unwrap();
+    s.defer_sidecars = false;
+    assert_eq!(s.unsaved_sidecars(), 6);
+    (src, s)
+}
+
+/// A folder that answers slowly gets the time there is, and not that much for each photo.
+#[test]
+fn the_last_sidecars_stop_at_their_deadline() {
+    use std::time::Duration;
+    let (src, mut s) = six_sidecars_waiting("deadline");
+    s.media.availability.set_probe(std::sync::Arc::new(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        true
+    }));
+    let written = s.retry_unsaved_sidecars_until(web_time::Instant::now() + Duration::from_millis(500));
+    // (each one begins before the deadline: at 0, 200 and 400 ms at the earliest)
+    assert!((1..=3).contains(&written), "{written} written");
+    assert_eq!(s.unsaved_sidecars(), 6 - written, "the others still wait");
+    let _ = std::fs::remove_dir_all(&src);
+}
+
+/// In the app a file nobody asked about is unknown at first: later is soon enough, except when there is no later.
+#[test]
+fn the_last_sidecars_wait_to_know_whether_their_files_are_there() {
+    let (src, mut s) = six_sidecars_waiting("unseen");
+    s.media.availability.run_in_background(std::sync::Arc::new(|| {}));
+    assert_eq!(s.retry_unsaved_sidecars_until(web_time::Instant::now() + std::time::Duration::from_secs(60)), 6);
+    assert_eq!(s.unsaved_sidecars(), 0);
+    let _ = std::fs::remove_dir_all(&src);
+}
+
 /// An automatic sidecar write that fails (here the folder is read-only, as a network share that dropped out or went
 /// read-only) waits instead of being forgotten, and `library.retrySidecars` writes it once the folder takes writes
 /// again.

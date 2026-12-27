@@ -19,8 +19,8 @@ const STUCK: Duration = Duration::from_secs(10 * 60);
 /// Background work whose end nobody waits for: it goes on at the next start from where it was.
 const RESUMES: [&str; 2] = ["faces", "facesGpu"];
 
-/// How long one phase of the end of the session may take before the XMP sidecars, written last, are left for
-/// later. There are two phases, and the system gives about five seconds for everything.
+/// How long after its beginning one phase of the end of the session still begins to write an XMP sidecar, which come
+/// last. There are two phases, and the system gives about five seconds for everything.
 const SESSION_END_WAIT: Duration = Duration::from_millis(1500);
 
 /// This module's state in the app.
@@ -145,9 +145,8 @@ impl LocalPhotoApp {
             log::error!("the session ends: {e}");
         }
         self.session.defer_sidecars = false;
-        if started.elapsed() < SESSION_END_WAIT
-            && let Err(e) = guard::catch("the sidecars at the end of the session", || self.session.retry_unsaved_sidecars())
-        {
+        let deadline = started + SESSION_END_WAIT;
+        if let Err(e) = guard::catch("the sidecars at the end of the session", || self.session.retry_unsaved_sidecars_until(deadline)) {
             log::error!("the session ends: {e}");
         }
         let waiting = self.session.unsaved_sidecars();

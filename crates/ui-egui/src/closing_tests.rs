@@ -149,6 +149,31 @@ fn a_panic_in_the_preferences_does_not_lose_the_sidecars() {
     assert!(!app.session.defer_sidecars, "called off: they go back to being written at once");
 }
 
+/// The window asks whether a file is there on another thread, and only for the photos it shows: one it never showed is
+/// asked about at the end, and a share that doesn't answer doesn't keep the session.
+#[test]
+fn the_end_of_the_session_asks_for_the_files_nobody_looked_at() {
+    for answers in [true, false] {
+        let dir = localphoto_testkit::scratch("session-end-unseen");
+        let (mut app, id) = crate::tests_recheck::app_with_stale_photo(&dir);
+        app.run("library.xmpPreferences", json!({"autoWrite": true})).unwrap();
+        app.session.media.availability.set_probe(std::sync::Arc::new(move |path| {
+            if !answers {
+                std::thread::sleep(Duration::from_secs(20));
+            }
+            std::path::Path::new(path).exists()
+        }));
+        app.session.media.availability.run_in_background(std::sync::Arc::new(|| {}));
+        let start = Instant::now();
+        app.save_for_session_end(|app| {
+            app.run("photo.rate", json!({"ids": [id.0], "rating": 4})).unwrap();
+            assert_eq!(app.session.unsaved_sidecars(), 1);
+        });
+        assert_eq!((dir.join("files/one.xmp").exists(), app.session.unsaved_sidecars()), (answers, usize::from(!answers)));
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    }
+}
+
 // --------------------------------------------------------------------------- what holds an update
 
 #[test]

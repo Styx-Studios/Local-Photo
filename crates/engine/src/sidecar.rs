@@ -913,35 +913,65 @@ impl Session {
     /// touching the disk for the others); photos that are gone, or with auto-write off, are dropped from the wait.
     /// Returns how many were written.
     pub fn retry_unsaved_sidecars(&mut self) -> usize {
+        self.write_waiting_sidecars(None)
+    }
+
+    /// The same when there is no later: a file the availability cache knows nothing of yet is waited for, and nothing
+    /// new begins after `deadline`. A folder that answers slowly costs what is left of the time, not a try per photo.
+    pub fn retry_unsaved_sidecars_until(&mut self, deadline: web_time::Instant) -> usize {
+        self.write_waiting_sidecars(Some(deadline))
+    }
+
+    fn write_waiting_sidecars(&mut self, deadline: Option<web_time::Instant>) -> usize {
         if !self.xmp.auto_write {
             self.unsaved_sidecars.clear();
             return 0;
         }
-        let mut ready = Vec::new();
+        let mut waiting = Vec::new();
         for id in self.unsaved_sidecars.clone() {
             match self.catalog.photo(id).filter(|p| p.copy_of.is_none()).and_then(|p| file_path(p).map(str::to_owned)) {
                 None => {
                     self.unsaved_sidecars.remove(&id);
                 }
-                Some(path) if self.media.availability.exists(&path) == Some(true) => ready.push(id),
-                Some(_) => {}
+                Some(path) => waiting.push((id, path)),
             }
         }
-        if ready.is_empty() {
-            return 0;
-        }
-        let owners = StemOwners::among(&self.catalog, &ready);
+        let over = || deadline.is_some_and(|d| web_time::Instant::now() >= d);
+        let mut owners = None;
         let mut written = 0;
-        for id in ready {
-            match self.save_sidecar_with(id, &owners) {
-                Ok(_) => {
-                    self.unsaved_sidecars.remove(&id);
-                    written += 1;
+        loop {
+            let mut unknown = Vec::new();
+            for (id, path) in waiting {
+                if over() {
+                    return written;
                 }
-                Err(e) => log::debug!("retry XMP: {e}"),
+                match self.media.availability.exists(&path) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => {
+                        unknown.push((id, path));
+                        continue;
+                    }
+                }
+                let owners = owners.get_or_insert_with(|| {
+                    let ids: Vec<PhotoId> = self.unsaved_sidecars.iter().copied().collect();
+                    StemOwners::among(&self.catalog, &ids)
+                });
+                match self.save_sidecar_with(id, owners) {
+                    Ok(_) => {
+                        self.unsaved_sidecars.remove(&id);
+                        written += 1;
+                    }
+                    Err(e) => log::debug!("retry XMP: {e}"),
+                }
             }
+            if deadline.is_none() || unknown.is_empty() {
+                return written;
+            }
+            // (the cache's worker is asking; it is the one a dead share holds)
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            waiting = unknown;
         }
-        written
     }
 }
 

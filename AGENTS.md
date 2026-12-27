@@ -141,8 +141,9 @@ nobody reads standard error and no program drives the app, in a message box; `gr
 - **Closing the window** saves the text of an open Info, mask name or import settings field, asks about tasks and about
   changes the disk refused, and loses a face name or a keyword typed without Return and what is in a dialog.
 - **The end of the Windows session** (`App::on_session_end`) saves those same fields, ends the adjustment being dragged as
-  an undo step, writes the queued changes, the view and the preferences with the window's place, and last, if it took
-  less than 1.5 s, the XMP sidecars. It asks nothing, and does it at each of the two notices (Windows gives about 5 s in
+  an undo step, writes the queued changes, the view and the preferences with the window's place, and last the
+  XMP sidecars, none of which begins later than 1.5 s after the notice (a file nobody looked at yet is asked about, for
+  as long as that). It asks nothing, and does it at each of the two notices (Windows gives about 5 s in
   all). It loses what closing loses, tasks under way, a brush stroke or a drag on the photo not let go, and the sidecars
   not written: the catalog has their data, but they are only written at the next edit or by Save Metadata.
 
