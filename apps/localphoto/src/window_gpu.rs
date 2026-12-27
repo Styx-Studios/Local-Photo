@@ -25,6 +25,7 @@ use localphoto_engine::gpu::backend::{self, Backends, WindowRenderer};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Seek as _, Write as _};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::control_server::Handle;
@@ -63,6 +64,8 @@ pub struct Files {
     /// The marker of this start, locked: the system lets go of the lock when the process ends, however it ends, so
     /// another start tells a window that is still opening from one that died (a number alone is given again).
     armed: Mutex<Option<File>>,
+    /// This start leaves for last what failed before it ([`Failed::avoid`]): what opens the window may only stand in.
+    avoids: AtomicBool,
 }
 
 /// What the starts before this one say.
@@ -79,7 +82,7 @@ impl Files {
         Self::of_process(dir, std::process::id())
     }
     fn of_process(dir: Option<PathBuf>, process: u32) -> Self {
-        Self { dir, process, armed: Mutex::new(None) }
+        Self { dir, process, armed: Mutex::new(None), avoids: AtomicBool::new(false) }
     }
     fn marker(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.join(format!("{MARKER}-{}{MARKER_END}", self.process)))
@@ -155,6 +158,7 @@ impl Files {
                 avoid.push(r);
             }
         }
+        self.avoids.store(true, Ordering::Relaxed);
         Failed { last: Some(last), avoid }
     }
 
@@ -207,7 +211,7 @@ impl Files {
     }
 
     /// The window's renderer is up: clear the marker and remember it, unless it stands in for one that failed only
-    /// once.
+    /// once. In a start that avoided none, nothing was in its way, and what failed before is over.
     pub fn started(&self, r: WindowRenderer) {
         // (removed while it is locked: nobody finds it without its process)
         if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
@@ -217,7 +221,7 @@ impl Files {
             drop(file);
         }
         let failures = Self::read(self.failures());
-        if matches!(failures.as_slice(), [once] if *once != r) {
+        if self.avoids.load(Ordering::Relaxed) && matches!(failures.as_slice(), [once] if *once != r) {
             return;
         }
         Self::write(self.remembered(), &[r]);
@@ -564,6 +568,26 @@ mod tests {
         assert_eq!(remembered(&d), [VK]);
         opens(9, VK, &[]);
         assert_eq!(remembered(&d), [VK]);
+    }
+
+    /// A renderer forced by hand once died, long ago. That is no first failure of the one the windows open with.
+    #[test]
+    fn an_old_failure_of_another_renderer_does_not_count() {
+        let d = dir("old-failure");
+        let opens = |process: u32, with: WindowRenderer| {
+            let files = start(&d, process);
+            files.take_failed();
+            files.arm(with);
+            files.started(with);
+        };
+        opens(1, DX);
+        dies(&d, 2, WindowRenderer::Wgpu(Backends::GL));
+        opens(3, DX);
+        opens(4, DX);
+        dies(&d, 5, DX);
+        opens(6, VK);
+        assert_eq!(remembered(&d), [DX], "one failure: vulkan only stood in for it");
+        assert_eq!(start(&d, 7).take_failed(), Failed::default(), "and it is tried again");
     }
 
     /// A card that ends the start with every renderer but the last is not asked twice about each.
