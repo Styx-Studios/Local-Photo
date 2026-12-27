@@ -352,12 +352,31 @@ fn a_token_is_sent_only_over_https_to_the_first_host() {
     assert!(Options::default().token_env.is_none());
 }
 
+/// The next connection, or a failure: a client that never comes doesn't hold the test for ever.
+fn accept_within(listener: &TcpListener) -> TcpStream {
+    let limit = Instant::now() + Duration::from_secs(20);
+    listener.set_nonblocking(true).unwrap();
+    loop {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                socket.set_nonblocking(false).unwrap();
+                return socket;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < limit, "nobody connected");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => panic!("accept: {e}"),
+        }
+    }
+}
+
 #[test]
 fn exact_url_keeps_query_and_owned_catalog_values() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/download?file=weights&sig=secret", listener.local_addr().unwrap());
     let worker = std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
+        let mut socket = accept_within(&listener);
         let mut reader = BufReader::new(socket.try_clone().unwrap());
         let mut request = String::new();
         reader.read_line(&mut request).unwrap();
