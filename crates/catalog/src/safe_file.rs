@@ -133,9 +133,7 @@ fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
                 return Ok((tmp, f));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if is_left_over(&tmp) {
-                    let _ = fs::remove_file(&tmp);
-                }
+                remove_left_over(&tmp);
             }
             // On Windows, a name whose file is being removed; a folder that takes no files refuses the next ones too.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && n < 3 => {}
@@ -145,14 +143,21 @@ fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("no free temp file name in {}", parent_of(path).display())))
 }
 
-/// Whether nobody is writing the temp file `tmp` any more. The lock says so, in this process or in another one, and goes
-/// with the process; the age is for the instants without it, before the first byte and between the last one and the
-/// rename.
-fn is_left_over(tmp: &Path) -> bool {
+/// Removes the temp file `tmp` when nobody is writing it any more. The lock says so, in this process or in another one,
+/// and goes with the process; the age is for the instants without it, before the first byte and between the last one and
+/// the rename.
+fn remove_left_over(tmp: &Path) {
     const WRITTEN_JUST_NOW: Duration = Duration::from_secs(60);
-    let Ok(file) = OpenOptions::new().write(true).open(tmp) else { return false };
+    let Ok(file) = OpenOptions::new().write(true).open(tmp) else { return };
+    if file.try_lock().is_err() {
+        return;
+    }
     // The age is asked of the name after the lock: another process may have removed that file and made its own.
-    file.try_lock().is_ok() && fs::metadata(tmp).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > WRITTEN_JUST_NOW))
+    if fs::metadata(tmp).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > WRITTEN_JUST_NOW)) {
+        // Removed while it is locked: let go of first, it could be another process's to remove, and the name its new
+        // file's. One that can't be removed keeps its name, and the next one is tried.
+        let _ = fs::remove_file(tmp);
+    }
 }
 
 /// Write a temp file next to `path` with what `fill` writes, synced to disk when `sync`. On
