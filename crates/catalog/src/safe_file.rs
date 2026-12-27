@@ -11,9 +11,10 @@
 //!
 //! - [`write_atomic`] replaces a file so that after a crash, a full disk or an unplugged drive
 //!   either the old or the complete new content is there — never a truncated mix. The content
-//!   goes to a new temp file in the same folder (unique name, `create_new`), is synced to disk and
+//!   goes to a new temp file in the same folder (named after the target, `create_new`), is synced to disk and
 //!   renamed over the target; then the folder is synced (POSIX). Any failure removes the temp
-//!   file and leaves the target as it was.
+//!   file and leaves the target as it was. A process that is killed leaves it, and the next write of the same
+//!   file removes it.
 //! - [`write_atomic_nosync`] is the same temp file + rename without the two syncs, for
 //!   recreatable outputs only: a failed write still removes the temp file and leaves the target as
 //!   it was, but after a power cut the new file may be lost (on some file systems left empty) —
@@ -26,10 +27,12 @@
 //!   resolved paths elsewhere), for "is this target an original?" checks.
 
 use std::cell::Cell;
+use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File, OpenOptions};
+use std::hash::{Hash as _, Hasher as _};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 thread_local! {
     static FAIL_AFTER: Cell<Option<u64>> = const { Cell::new(None) };
@@ -107,22 +110,50 @@ pub fn sync_dir(dir: &Path) {
     }
 }
 
-/// A new, empty temp file next to `path` (hidden, unique in this process and folder).
-fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
-    static N: AtomicU64 = AtomicU64::new(0);
-    if path.file_name().is_none() {
+/// The `n`th name of a temp file for `path`: hidden, next to it and its own. It has the target's name as a number, since
+/// the name itself may already be as long as a name can be.
+fn temp_name(path: &Path, n: u32) -> io::Result<PathBuf> {
+    let Some(name) = path.file_name() else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a file path", path.display())));
-    }
-    let dir = parent_of(path);
-    for _ in 0..1000 {
-        let tmp = dir.join(format!(".localphoto-{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    };
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    Ok(parent_of(path).join(format!(".localphoto-{:016x}-{n}.tmp", hasher.finish())))
+}
+
+/// A new, empty temp file for `path`, locked while it is written. The names are tried in order, so what a killed
+/// process left for this same file is met on the way, without listing the folder, and removed.
+fn create_temp(path: &Path) -> io::Result<(PathBuf, File)> {
+    for n in 0..1000 {
+        let tmp = temp_name(path, n)?;
         match OpenOptions::new().write(true).create_new(true).open(&tmp) {
-            Ok(f) => return Ok((tmp, f)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Ok(f) => {
+                // Where files can't be locked, nobody can lock this one to remove it either.
+                let _ = f.try_lock();
+                return Ok((tmp, f));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if is_left_over(&tmp) {
+                    let _ = fs::remove_file(&tmp);
+                }
+            }
+            // On Windows, a name whose file is being removed; a folder that takes no files refuses the next ones too.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && n < 3 => {}
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("no free temp file name in {}", dir.display())))
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("no free temp file name in {}", parent_of(path).display())))
+}
+
+/// Whether nobody is writing the temp file `tmp` any more. The lock says so, in this process or in another one, and goes
+/// with the process; the age is for the instants without it, before the first byte and between the last one and the
+/// rename.
+fn is_left_over(tmp: &Path) -> bool {
+    const WRITTEN_JUST_NOW: Duration = Duration::from_secs(60);
+    let Ok(file) = OpenOptions::new().write(true).open(tmp) else { return false };
+    // The age is asked of the name after the lock: another process may have removed that file and made its own.
+    file.try_lock().is_ok()
+        && fs::metadata(tmp).and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > WRITTEN_JUST_NOW))
 }
 
 /// Write a temp file next to `path` with what `fill` writes, synced to disk when `sync`. On
@@ -328,6 +359,49 @@ mod tests {
         write_atomic(&p, b"two two").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two two");
         assert_eq!(names(&d), vec!["out.jpg"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// What a process that was killed while it wrote `path` leaves.
+    fn left_over(path: &Path) -> PathBuf {
+        let (tmp, file) = create_temp(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        tmp
+    }
+
+    #[test]
+    fn the_next_write_removes_what_a_killed_one_left() {
+        let d = temp("left-over");
+        let (p, other) = (d.join("a.xmp"), d.join("b.xmp"));
+        let others = left_over(&other);
+        for write in [write_atomic, write_atomic_nosync] {
+            let dead = left_over(&p);
+            write(&p, b"new").unwrap();
+            assert!(!dead.exists());
+        }
+        left_over(&p);
+        fs::remove_file(&p).unwrap();
+        write_new(&p, b"new").unwrap();
+        // Another file's is not this write's to judge.
+        assert_eq!(names(&d), vec![others.file_name().unwrap().to_str().unwrap(), "a.xmp"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_temp_file_somebody_is_writing_is_left_alone() {
+        let d = temp("in-use");
+        let p = d.join("a.xmp");
+        // Slow, but there: the encoder has said nothing for an hour.
+        let (slow, file) = create_temp(&p).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        write_atomic(&p, b"new").unwrap();
+        assert!(slow.exists(), "locked");
+        // Written and closed, about to get its name.
+        file.set_modified(std::time::SystemTime::now()).unwrap();
+        drop(file);
+        write_atomic(&p, b"newer").unwrap();
+        assert!(slow.exists(), "recent");
+        assert_eq!(fs::read(&p).unwrap(), b"newer");
         let _ = fs::remove_dir_all(&d);
     }
 
