@@ -125,8 +125,9 @@ Security notes, all checkable in this repository:
 
 ## Download
 
-Windows 10 version 1709 or later, or Windows 11, 64-bit: `.msi` per-machine installer or portable `.zip`. Linux (x86_64): `.AppImage`, `.deb`,
-`.rpm` or `.tar.gz`, and Arch Linux gets a `.pkg.tar.zst` built from the same tarball. All in
+Windows 10 version 1709 or later, or Windows 11, 64-bit: `.msi` per-machine installer or portable
+`.zip`. Linux (x86_64): `.AppImage`, `.deb`, `.rpm` or `.tar.gz`, and Arch Linux gets a `.pkg.tar.zst`
+built from the same tarball. All in
 [Releases](https://github.com/Styx-Studios/Local-Photo/releases). macOS and FreeBSD have packaging
 scripts in the repository, but no published build.
 

@@ -72,8 +72,7 @@ The base stays `bb08a69`: only chosen points enter (skill `sync-upstream`), not 
 
 - macOS: `packaging/macos/dmg/dmg-layout.DS_Store` still carries the upstream name in the Finder
   layout (regenerating requires macOS); the bundle itself is already `Local Photo.app`.
-- Tests run in CI on Linux only (as in the upstream); on Windows the job compiles `cargo test
-  --no-run` — the UI tests render through wgpu and the runner has no GPU. Three upstream tests did
+- Tests run in CI on Linux and on Windows (the upstream's: Linux only). Three upstream tests did
   not pass on Windows and were fixed/limited here: two compared paths built with `join("a/b")`
   (mixed separator) and one expects hard-link detection by a different name, which on Windows would
   depend on the file index (unstable metadata) — the *admission* assertion became `#[cfg(unix)]`
