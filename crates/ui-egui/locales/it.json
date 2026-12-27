@@ -2366,5 +2366,14 @@
   "Local Photo Updates": "Aggiornamenti di Local Photo",
   "Checking for updates…": "Verifica degli aggiornamenti in corso…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} è la versione più recente disponibile.",
-  "Could not check for updates:\n{error}": "Impossibile verificare gli aggiornamenti:\n{error}"
+  "Could not check for updates:\n{error}": "Impossibile verificare gli aggiornamenti:\n{error}",
+  "{app} could not start": "Impossibile avviare {app}",
+  "{app} did not open: none of the graphics drivers of this computer could draw its window.": "{app} non si è aperto: nessuno dei driver grafici di questo computer è riuscito a disegnarne la finestra.",
+  "{app} did not open: the chosen graphics could not draw its window.": "{app} non si è aperto: la grafica scelta non è riuscita a disegnarne la finestra.",
+  "What was tried:": "Che cosa è stato provato:",
+  "Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.": "Di solito basta aggiornare il driver video, dal produttore della scheda grafica o con Windows Update.",
+  "Updating the system usually solves this: the video driver comes with it.": "Di solito basta aggiornare il sistema: il driver video ne fa parte.",
+  "To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.": "Per scegliere la grafica a mano, imposta la variabile d'ambiente WGPU_BACKEND su uno dei valori {backends} e riapri {app}.",
+  "The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.": "Questa grafica è stata scelta dalla variabile d'ambiente WGPU_BACKEND, quindi non è stato provato altro. Rimuovila e riapri {app}.",
+  "The details are in this file:": "I dettagli sono in questo file:"
 }

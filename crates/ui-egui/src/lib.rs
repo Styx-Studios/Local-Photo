@@ -10,6 +10,7 @@ pub mod album_picker;
 pub mod brush_live;
 pub mod button;
 pub mod canvas_keys;
+mod closing;
 mod command_error;
 pub mod control;
 pub mod credits;
@@ -421,6 +422,7 @@ pub struct LocalPhotoApp {
     /// Warnings to show one at a time (damaged settings files…, issue #103).
     pub notices: Vec<String>,
     pub(crate) updates_rt: updates_ui::Runtime,
+    pub(crate) closing: closing::Closing,
     /// Quitting was stopped to ask first: changes couldn't be saved, or tasks are running.
     pub quit_prompt: Option<QuitPrompt>,
     /// Keyboard/focus/input state for the prompt above, including its one-frame creation barrier.
@@ -630,6 +632,7 @@ impl LocalPhotoApp {
             headless_host: false,
             notices: vec![],
             updates_rt: Default::default(),
+            closing: Default::default(),
             quit_prompt: None,
             notice_input: Default::default(),
             quit_confirmed: false,
@@ -2123,6 +2126,8 @@ impl LocalPhotoApp {
             self.perf.fps = self.perf.fps * 0.9 + (1.0 / dt).min(240.0) * 0.1;
         }
         self.last_time = t;
+        self.note_context(ctx);
+        panels::right::save_fields_left(self, ctx);
         panels::denoise::pump_ui_input(self, ctx, now);
         panels::faces::pump_ui_input(self, ctx, now);
         // A prompt owns the library too: files dropped while it is up wait in the queue and are
@@ -3585,6 +3590,12 @@ mod cache_tests {
         assert_eq!(c.album_count_scans, 1);
     }
 }
+
+#[cfg(test)]
+mod system_tests;
+
+#[cfg(test)]
+mod tests_field_owner;
 
 #[cfg(test)]
 mod tests_model_setup;

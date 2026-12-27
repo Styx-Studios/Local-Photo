@@ -43,7 +43,19 @@ pub fn gpu_notice(reason: Option<&str>, enabled: bool) -> Option<String> {
 /// The window may close now (`true`), or the quit prompt is shown (`false`). Running tasks that
 /// can be cancelled (an import, an export…) are asked about first; then changes that couldn't be
 /// written are retried — the log, then a snapshot of everything in memory.
+///
+/// Every way of closing asks here, so the text of an open field is saved first, and a close held back takes the
+/// offer of an update off the screen: its card would cover the question and keep the keys.
 pub fn may_close(app: &mut LocalPhotoApp) -> bool {
+    app.save_open_fields();
+    let may = loses_nothing(app);
+    if !may {
+        crate::updates_ui::step_aside(app);
+    }
+    may
+}
+
+fn loses_nothing(app: &mut LocalPhotoApp) -> bool {
     if app.quit_confirmed {
         return true;
     }

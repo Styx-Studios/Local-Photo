@@ -16,9 +16,9 @@ const T: Duration = Duration::from_secs(20);
 
 /// Every write fails while `fail` is set (an unplugged drive).
 #[derive(Clone, Default)]
-struct Unplugged {
+pub(crate) struct Unplugged {
     files: MemStore,
-    fail: Arc<AtomicBool>,
+    pub(crate) fail: Arc<AtomicBool>,
 }
 
 impl Unplugged {

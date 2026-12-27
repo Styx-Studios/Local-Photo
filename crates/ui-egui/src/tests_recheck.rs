@@ -18,7 +18,7 @@ impl Drop for Dir {
 
 /// An app on a library at `dir/lib` with one photo whose preview-only flag an older version set.
 /// Its file (a PNG) reads fine, as a raw a newer decoder handles would.
-fn app_with_stale_photo(dir: &Path) -> (LocalPhotoApp, PhotoId) {
+pub(crate) fn app_with_stale_photo(dir: &Path) -> (LocalPhotoApp, PhotoId) {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir.join("files")).unwrap();
     let img = localphoto_raster::Rgba8::from_fn(16, 12, |x, y| [(x * 9) as u8, (y * 11) as u8, 50, 255]);
@@ -47,7 +47,7 @@ fn app_with_stale_photo(dir: &Path) -> (LocalPhotoApp, PhotoId) {
 
 #[test]
 fn opening_a_library_rechecks_stale_preview_only_raws_in_the_background() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-recheck-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-recheck"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     crate::recheck::tick(&mut app);
@@ -68,7 +68,7 @@ fn opening_a_library_rechecks_stale_preview_only_raws_in_the_background() {
 /// A result for a library that was closed meanwhile is dropped, not applied to the new one.
 #[test]
 fn recheck_result_is_dropped_after_switching_libraries() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-recheck-switch-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-recheck-switch"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     crate::recheck::tick(&mut app);
@@ -82,7 +82,7 @@ fn recheck_result_is_dropped_after_switching_libraries() {
 /// the window not waiting for the decode) and says what came of it.
 #[test]
 fn notice_reload_button_rereads_the_file() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-recheck-reload-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-recheck-reload"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     crate::panels::edit::reload_preview_only(&mut app, &ctx, id);
@@ -102,7 +102,7 @@ fn notice_reload_button_rereads_the_file() {
 /// runs it in place; a cancelled reload changes nothing it didn't read.
 #[test]
 fn reload_of_a_selection_runs_in_the_background() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-sel-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-sel"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     app.session.selection = localphoto_engine::Selection { ids: vec![id], active: Some(id) };
@@ -143,7 +143,7 @@ fn reload_of_a_selection_runs_in_the_background() {
 /// With no photo selected the command is refused at once, as before (no task, no row).
 #[test]
 fn reload_with_nothing_selected_starts_nothing() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-none-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-none"));
     let (mut app, _) = app_with_stale_photo(&dir.0);
     app.session.selection = localphoto_engine::Selection::default();
     let _ = app.run("photo.reload", json!({}));
@@ -158,7 +158,7 @@ fn reload_with_nothing_selected_starts_nothing() {
 fn an_older_reload_does_not_replace_a_newer_one() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-order-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-order"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     let native = app.session.media.file_probe.clone().unwrap();
@@ -208,7 +208,7 @@ fn an_older_reload_does_not_replace_a_newer_one() {
 #[test]
 fn a_background_reload_writes_the_sidecar_with_auto_write_on() {
     use std::sync::Arc;
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-xmp-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-xmp"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     app.run("library.xmpPreferences", json!({"autoWrite": true})).unwrap();
@@ -232,7 +232,7 @@ fn a_background_reload_writes_the_sidecar_with_auto_write_on() {
 /// Bad `ids` are refused naming the command once, as the engine's own reply does (`wait: true`).
 #[test]
 fn reload_with_bad_ids_names_the_command() {
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-bad-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-bad"));
     let (mut app, _) = app_with_stale_photo(&dir.0);
     let background = app.run("photo.reload", json!({"ids": "x"})).unwrap_err();
     let waited = app.run("photo.reload", json!({"ids": "x", "wait": true})).unwrap_err();
@@ -246,7 +246,7 @@ fn reload_with_bad_ids_names_the_command() {
 #[test]
 fn a_cancelled_reload_reports_only_what_it_did() {
     use std::sync::{Arc, Condvar, Mutex};
-    let dir = Dir(std::env::temp_dir().join(format!("lc-ui-reload-cancel-{}", std::process::id())));
+    let dir = Dir(localphoto_testkit::scratch("lc-ui-reload-cancel"));
     let (mut app, id) = app_with_stale_photo(&dir.0);
     let ctx = egui::Context::default();
     let native = app.session.media.file_probe.clone().unwrap();

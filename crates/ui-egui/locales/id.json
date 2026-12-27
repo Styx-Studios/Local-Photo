@@ -2346,5 +2346,14 @@
   "Local Photo Updates": "Pembaruan Local Photo",
   "Checking for updates…": "Memeriksa pembaruan…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} adalah versi terbaru yang tersedia.",
-  "Could not check for updates:\n{error}": "Tidak dapat memeriksa pembaruan:\n{error}"
+  "Could not check for updates:\n{error}": "Tidak dapat memeriksa pembaruan:\n{error}",
+  "{app} could not start": "{app} tidak dapat dimulai",
+  "{app} did not open: none of the graphics drivers of this computer could draw its window.": "{app} tidak terbuka: tidak ada driver grafis di komputer ini yang dapat menggambar jendelanya.",
+  "{app} did not open: the chosen graphics could not draw its window.": "{app} tidak terbuka: grafis yang dipilih tidak dapat menggambar jendelanya.",
+  "What was tried:": "Yang sudah dicoba:",
+  "Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.": "Memperbarui driver video, dari pembuat kartu grafis atau melalui Windows Update, biasanya mengatasi masalah ini.",
+  "Updating the system usually solves this: the video driver comes with it.": "Memperbarui sistem biasanya mengatasi masalah ini: driver video sudah termasuk di dalamnya.",
+  "To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.": "Untuk memilih grafis sendiri, atur variabel lingkungan WGPU_BACKEND ke salah satu dari {backends}, lalu buka {app} lagi.",
+  "The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.": "Variabel lingkungan WGPU_BACKEND memilih grafis ini, jadi tidak ada yang lain yang dicoba. Hapus variabel itu, lalu buka {app} lagi.",
+  "The details are in this file:": "Rinciannya ada di berkas ini:"
 }

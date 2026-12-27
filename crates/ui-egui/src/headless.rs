@@ -453,18 +453,6 @@ impl Headless {
         self.paint()
     }
 
-    /// Tests that browse a folder in the temp directory expect it to be a Local location of its
-    /// own. Where the temp directory lies inside the home folder (Windows), the sidebar lists it
-    /// inside Home's tree instead, so hide Home for the test; elsewhere this does nothing.
-    #[cfg(test)]
-    pub(crate) fn hide_home_above(&mut self, path: &std::path::Path) {
-        let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-        if !home.is_empty() && localphoto_catalog::query::folder_within(&path.to_string_lossy(), &home) {
-            let r = self.request("engine.execute", json!({"command": "local.hide", "params": {"path": home}}), Duration::from_secs(10));
-            assert_eq!(r["ok"], true, "{r}");
-        }
-    }
-
     /// Send a control-protocol request (see [`crate::control`]) and run frames until it is
     /// answered, then until its input has been consumed. Returns `{"ok": …, "result"|"error": …}`.
     pub fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Value {
@@ -547,7 +535,7 @@ mod tests {
         use localphoto_catalog::{MediaKind, Op, Photo, PhotoId, Source};
         let mut h = demo([1400.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-denoise-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-denoise");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.set_denoise_models_dir(Some(dir.join("denoise-models")));
@@ -604,7 +592,7 @@ mod tests {
         use crate::state::Dialog;
         let mut h = demo([1400.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-denoise-rejected-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-denoise-rejected");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.set_denoise_models_dir(Some(dir.join("denoise-models")));
@@ -1206,7 +1194,7 @@ mod tests {
         use crate::state::Dialog;
         let mut h = demo([1400.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-facemodel-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-facemodel");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.face_models_dir = Some(dir.join("models"));
@@ -1262,7 +1250,7 @@ mod tests {
     fn detect_faces_without_the_detector_offers_the_download_and_fetches_nothing_before_acceptance() {
         use crate::state::Dialog;
         let mut h = demo([1400.0, 900.0]);
-        let dir = std::env::temp_dir().join(format!("lc-ui-detector-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-detector");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.face_models_dir = Some(dir.join("models"));
@@ -1298,7 +1286,7 @@ mod tests {
         use crate::state::Dialog;
         let mut h = demo([1400.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-facedl-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-facedl");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.face_models_dir = Some(dir.join("models"));
@@ -1338,7 +1326,7 @@ mod tests {
         use localphoto_catalog::Op;
         let mut h = demo([1400.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-facesetup-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-facesetup");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         h.app.session.face_models_dir = Some(dir.join("models"));
@@ -2148,14 +2136,6 @@ mod tests {
     fn keyword_list_filters_renames_and_suggests() {
         // tall: the demo library's own keywords come first in the list
         let mut h = demo([1300.0, 1800.0]);
-        // Host folders arrive asynchronously above Keywords. Keep this keyword fixture's
-        // geometry independent of their existence and the background stat timing.
-        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-            h.app.ui.hidden_locations.extend(
-                ["Pictures", "Desktop", "Downloads", ""]
-                    .map(|sub| if sub.is_empty() { home.clone() } else { std::path::Path::new(&home).join(sub).to_string_lossy().to_string() }),
-            );
-        }
         let t = Duration::from_secs(10);
         let vis: Vec<u64> = h.app.session.visible_cloned().iter().map(|p| p.0).collect();
         let ex = |h: &mut Headless, c: &str, p: Value| h.request("engine.execute", json!({"command": c, "params": p}), Duration::from_secs(10));
@@ -2414,7 +2394,7 @@ mod tests {
     fn export_checks_the_depth_of_the_format_a_bare_path_gets() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let out = std::env::temp_dir().join(format!("lc-bare-path-depth-{}", std::process::id()));
+        let out = localphoto_testkit::scratch("lc-bare-path-depth");
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out).unwrap();
         h.app.services.write = Some(Box::new(|p: &str, bytes: &[u8]| localphoto_engine::export::write_file(p, bytes)));
@@ -2483,7 +2463,7 @@ mod tests {
     fn export_dialog_adds_to_apple_photos_on_macos() {
         let mut h = demo([1200.0, 1100.0]);
         let t = Duration::from_secs(10);
-        let out = std::env::temp_dir().join(format!("lc-photos-dialog-{}", std::process::id()));
+        let out = localphoto_testkit::scratch("lc-photos-dialog");
         let _ = std::fs::remove_dir_all(&out);
         h.app.services.write_shared = Some(Arc::new(|p: &str, bytes: &[u8]| localphoto_engine::export::write_file(p, bytes)));
         let calls = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
@@ -2540,7 +2520,7 @@ mod tests {
         }
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let out = std::env::temp_dir().join(format!("lc-photos-language-{}", std::process::id()));
+        let out = localphoto_testkit::scratch("lc-photos-language");
         let _ = std::fs::remove_dir_all(&out);
         h.app.ui.language = crate::i18n::Locale::De;
         crate::i18n::set_language(crate::i18n::Locale::De);
@@ -2588,7 +2568,7 @@ mod tests {
     fn a_slow_photos_import_never_blocks_the_window() {
         let mut h = demo([1000.0, 700.0]);
         let t = Duration::from_secs(30);
-        let out = std::env::temp_dir().join(format!("lc-photos-slow-ui-{}", std::process::id()));
+        let out = localphoto_testkit::scratch("lc-photos-slow-ui");
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out).unwrap();
         let file = out.join("a.jpg");
@@ -2636,7 +2616,7 @@ mod tests {
     fn a_headless_run_waits_for_its_photos_import_before_ending() {
         let mut h = demo([800.0, 600.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-photos-headless-drop-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-photos-headless-drop");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.jpg");
@@ -2674,7 +2654,7 @@ mod tests {
         }
         let mut h = demo([800.0, 600.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-photos-headless-export-drop-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-photos-headless-export-drop");
         let _ = std::fs::remove_dir_all(&dir);
         let marker = dir.join("imported");
         h.app.services.write_shared = Some(Arc::new(|p: &str, bytes: &[u8]| {
@@ -2706,7 +2686,7 @@ mod tests {
         }
         let mut h = demo([1000.0, 700.0]);
         let t = Duration::from_secs(10);
-        let out = std::env::temp_dir().join(format!("lc-photos-hold-ui-{}", std::process::id()));
+        let out = localphoto_testkit::scratch("lc-photos-hold-ui");
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out).unwrap();
         let other = out.join("other.jpg");
@@ -3280,7 +3260,7 @@ mod tests {
     fn browse_a_local_folder() {
         let mut h = demo([1300.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-browse-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-browse");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(24, 16, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
@@ -3336,7 +3316,7 @@ mod tests {
         let size = [1300.0, 900.0];
         let mut h = demo(size);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-ui-hide-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-hide");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.to_string_lossy().to_string();
@@ -3351,7 +3331,6 @@ mod tests {
         };
         let ids = |h: &mut Headless| -> Vec<String> { rects(h).into_iter().map(|(id, _)| id).collect() };
         h.request("ui.set", json!({"leftPanel": true}), t);
-        h.hide_home_above(&dir);
         // Browse Folder… browses the picked folder and keeps it in Local within one frame; a
         // request runs frames, so keep it first (no frame sees it browsed but not yet kept)
         let r = h.request("engine.execute", json!({"command": "local.addRoot", "params": {"path": path}}), t);
@@ -3384,7 +3363,7 @@ mod tests {
         assert!(dir.is_dir(), "the folder itself is untouched");
         // a second hidden place: the row lists them, and each comes back on its own (issue #2114:
         // the row used to bring every hidden place back at once)
-        let dir2 = std::env::temp_dir().join(format!("lc-ui-hide-{}-b", std::process::id()));
+        let dir2 = localphoto_testkit::scratch("lc-ui-hide-b");
         let _ = std::fs::remove_dir_all(&dir2);
         std::fs::create_dir_all(&dir2).unwrap();
         let path2 = dir2.to_string_lossy().to_string();
@@ -3441,7 +3420,7 @@ mod tests {
     fn kept_local_root_stays_while_browsing_below_and_elsewhere() {
         let mut h = demo([1300.0, 1400.0]);
         let t = Duration::from_secs(10);
-        let base = std::env::temp_dir().join(format!("lc-ui-roots-{}", std::process::id()));
+        let base = localphoto_testkit::scratch("lc-ui-roots");
         let _ = std::fs::remove_dir_all(&base);
         for d in ["Photos/2026/20260101", "Photos/2026/20260114", "Other"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
@@ -3450,18 +3429,12 @@ mod tests {
         // joined by component: the sidebar's ids spell paths with the platform's separator
         let year = base.join("Photos").join("2026");
         let (photos, day1, day2, other) = (s(base.join("Photos")), s(year.join("20260101")), s(year.join("20260114")), s(base.join("Other")));
-        h.hide_home_above(&base);
         let exec = |h: &mut Headless, c: &str, p: Value| h.request("engine.execute", json!({"command": c, "params": p}), t);
         let rects = |h: &mut Headless| -> std::collections::HashMap<String, f64> {
-            let w = h.request("ui.widgets", json!({"filter": "lc-ui-roots-"}), t);
+            let w = h.request("ui.widgets", json!({"filter": "lc-ui-roots"}), t);
             w["result"].as_array().unwrap().iter().map(|x| (x["id"].as_str().unwrap().to_string(), x["rect"][0].as_f64().unwrap_or(0.0))).collect()
         };
         h.request("ui.set", json!({"leftPanel": true}), t);
-        // Home may also own this temporary directory. Keep the fixture tree
-        // independent of the user's real folders and their async listings.
-        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-            assert_eq!(exec(&mut h, "local.hide", json!({"path": home}))["ok"], true);
-        }
         assert_eq!(exec(&mut h, "local.addRoot", json!({"path": photos}))["ok"], true);
         assert_eq!(exec(&mut h, "local.addRoot", json!({"path": format!("{photos}/")}))["result"]["roots"].as_array().map(Vec::len), Some(1));
         exec(&mut h, "library.browse", json!({"path": day1}));
@@ -3680,7 +3653,7 @@ mod tests {
     fn add_folder_opens_the_import_review() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-addfolder-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-addfolder");
         let sub = dir.join("day 2");
         std::fs::create_dir_all(&sub).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(24, 16, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
@@ -3765,7 +3738,7 @@ mod tests {
     fn a_connected_card_opens_the_import_review() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let root = std::env::temp_dir().join(format!("lc-card-{}", std::process::id()));
+        let root = localphoto_testkit::scratch("lc-card");
         let dcim = root.join("DCIM/100NIKON");
         std::fs::create_dir_all(&dcim).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
@@ -3807,7 +3780,7 @@ mod tests {
     fn browsing_the_same_folder_again_does_not_restart() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-browse-again-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-browse-again");
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
         let o = localphoto_engine::export::ExportOptions { format: localphoto_engine::export::ExportFormat::Png, ..Default::default() };
@@ -3841,7 +3814,7 @@ mod tests {
     fn browsing_from_the_ui_records_the_folder() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-browse-stamp-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-browse-stamp");
         let day = dir.join("2026/10/14");
         std::fs::create_dir_all(&day).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
@@ -3865,7 +3838,7 @@ mod tests {
     fn browsing_again_from_the_ui_forgets_deleted_files() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-browse-gone-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-browse-gone");
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
         let o = localphoto_engine::export::ExportOptions { format: localphoto_engine::export::ExportFormat::Png, ..Default::default() };
@@ -3900,7 +3873,7 @@ mod tests {
     fn add_folder_scans_in_the_background() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-scanbg-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-scanbg");
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
         let png = localphoto_engine::export::encode_image(
@@ -3924,7 +3897,7 @@ mod tests {
     fn folder_scan_cancel_and_busy() {
         let mut h = demo([1200.0, 900.0]);
         let t = Duration::from_secs(10);
-        let dir = std::env::temp_dir().join(format!("lc-scancancel-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-scancancel");
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8::from_fn(8, 8, |x, y| [(x * 9) as u8, (y * 12) as u8, 80, 255]);
         let png = localphoto_engine::export::encode_image(
@@ -4064,7 +4037,7 @@ mod tests {
     /// with keywords, as one undo step.
     #[test]
     fn import_review_dialog() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-import-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-import");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..5u8 {
@@ -4122,7 +4095,7 @@ mod tests {
     #[test]
     fn import_review_offers_recently_deleted_files() {
         for (choice, tag) in [("restore", "r"), ("fresh", "f")] {
-            let dir = std::env::temp_dir().join(format!("lc-ui-import-trash-{tag}-{}", std::process::id()));
+            let dir = localphoto_testkit::scratch(&format!("lc-ui-import-trash-{tag}"));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             for i in 0..2u8 {
@@ -4189,7 +4162,7 @@ mod tests {
     /// photo (issue #1285).
     #[test]
     fn import_review_checks_a_recently_deleted_file_by_hand() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-import-trash-click-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-import-trash-click");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..2u8 {
@@ -4305,7 +4278,7 @@ mod tests {
     /// re-add of a photo that is in the library selects it in All Photos.
     #[test]
     fn readding_a_deleted_photo_shows_it_in_recently_deleted() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-readd-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-readd");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8 { width: 16, height: 12, data: vec![[200, 120, 40, 255]; 16 * 12] };
@@ -4398,7 +4371,7 @@ mod tests {
     /// and the filmstrip don't show.
     #[test]
     fn an_import_from_an_album_view_shows_the_first_new_photo() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-import-show-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-import-show");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for i in 0..3u8 {
@@ -4431,7 +4404,7 @@ mod tests {
     /// the import's batches.
     #[test]
     fn import_copy_renames_into_destination() {
-        let base = std::env::temp_dir().join(format!("lc-ui-import-copy-{}", std::process::id()));
+        let base = localphoto_testkit::scratch("lc-ui-import-copy");
         let _ = std::fs::remove_dir_all(&base);
         let (src, dest) = (base.join("card"), base.join("out"));
         std::fs::create_dir_all(&src).unwrap();
@@ -4481,7 +4454,7 @@ mod tests {
     /// template that would climb out of the destination is refused.
     #[test]
     fn import_copy_into_a_custom_folder_template() {
-        let base = std::env::temp_dir().join(format!("lc-ui-import-tpl-{}", std::process::id()));
+        let base = localphoto_testkit::scratch("lc-ui-import-tpl");
         let _ = std::fs::remove_dir_all(&base);
         let (src, dest) = (base.join("card"), base.join("out"));
         std::fs::create_dir_all(&src).unwrap();
@@ -4539,7 +4512,7 @@ mod tests {
     /// Move; the files land in the folder template, renamed, and leave the card.
     #[test]
     fn import_move_into_a_folder_template() {
-        let base = std::env::temp_dir().join(format!("lc-ui-import-move-{}", std::process::id()));
+        let base = localphoto_testkit::scratch("lc-ui-import-move");
         let _ = std::fs::remove_dir_all(&base);
         let (src, dest) = (base.join("card"), base.join("Photos"));
         std::fs::create_dir_all(&src).unwrap();
@@ -4596,7 +4569,7 @@ mod tests {
     /// inserts it at the text cursor (not appended, not replacing the template).
     #[test]
     fn import_rename_tags_insert_at_the_cursor() {
-        let dir = std::env::temp_dir().join(format!("lc-ui-import-tags-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("lc-ui-import-tags");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let img = localphoto_raster::Rgba8 { width: 8, height: 8, data: vec![[90, 3, 9, 255]; 64] };
@@ -4674,7 +4647,7 @@ mod tests {
     #[test]
     fn display_profile_converts_previews() {
         use crate::render::Slot;
-        let dir = std::env::temp_dir().join(format!("localphoto-display-ui-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-display-ui");
         std::fs::create_dir_all(&dir).unwrap();
         let p3 = dir.join("p3.icc");
         std::fs::write(&p3, localphoto_codecs::icc::write_named(localphoto_codecs::NamedSpace::DisplayP3)).unwrap();
@@ -4767,7 +4740,7 @@ mod tests {
         use localphoto_codecs::{NamedSpace, icc::write_named};
         use std::sync::{Arc, Mutex};
         let id = |space| localphoto_engine::display::Display::from_bytes("", &write_named(space)).unwrap().id();
-        let dir = std::env::temp_dir().join(format!("localphoto-screen-profile-{}", std::process::id()));
+        let dir = localphoto_testkit::scratch("localphoto-screen-profile");
         std::fs::create_dir_all(&dir).unwrap();
         let chosen = dir.join("prophoto.icc");
         std::fs::write(&chosen, write_named(NamedSpace::ProPhoto)).unwrap();

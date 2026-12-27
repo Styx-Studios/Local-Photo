@@ -405,6 +405,8 @@ pub fn handle(app: &mut LocalPhotoApp, ctx: &egui::Context) {
         || app.palette.is_open()
         || crate::panels::notices::blocks_input(app)
         || crate::panels::library_problem::blocks_dialog_input(app)
+        // whatever else is modal, drawn by a library that knows nothing of the above
+        || ctx.memory(|m| m.top_modal_layer()).is_some()
     {
         return;
     }

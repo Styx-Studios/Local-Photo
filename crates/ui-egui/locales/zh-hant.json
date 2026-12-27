@@ -2162,5 +2162,14 @@
   "Local Photo Updates": "Local Photo 更新",
   "Checking for updates…": "正在檢查更新…",
   "Local Photo {version} is currently the newest version available.": "Local Photo {version} 是目前可用的最新版本。",
-  "Could not check for updates:\n{error}": "無法檢查更新:\n{error}"
+  "Could not check for updates:\n{error}": "無法檢查更新:\n{error}",
+  "{app} could not start": "{app} 無法啟動",
+  "{app} did not open: none of the graphics drivers of this computer could draw its window.": "{app} 沒有開啟：這部電腦的圖形驅動程式都無法繪製它的視窗。",
+  "{app} did not open: the chosen graphics could not draw its window.": "{app} 沒有開啟：所選的圖形方式無法繪製它的視窗。",
+  "What was tried:": "已嘗試：",
+  "Updating the video driver, from the maker of the graphics card or through Windows Update, usually solves this.": "從顯示卡製造商或透過 Windows Update 更新顯示卡驅動程式，通常可以解決此問題。",
+  "Updating the system usually solves this: the video driver comes with it.": "更新系統通常可以解決此問題：顯示卡驅動程式隨系統提供。",
+  "To choose the graphics by hand, set the environment variable WGPU_BACKEND to one of {backends} and open {app} again.": "若要手動選擇圖形方式，請將環境變數 WGPU_BACKEND 設為 {backends} 其中之一，然後重新開啟 {app}。",
+  "The environment variable WGPU_BACKEND chose these graphics, so nothing else was tried. Remove it and open {app} again.": "這種圖形方式由環境變數 WGPU_BACKEND 選定，因此沒有嘗試其他方式。請移除該變數，然後重新開啟 {app}。",
+  "The details are in this file:": "詳細資料在這個檔案中："
 }

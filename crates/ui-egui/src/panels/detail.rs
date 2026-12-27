@@ -718,7 +718,10 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui) {
     {
         app.renderer.request_quick(Slot::Preview, q, 110);
     }
-    let show_before = app.ui.before_after == BeforeAfter::Original || ui.input(|i| i.key_down(egui::Key::Backslash));
+    let show_before = app.ui.before_after == BeforeAfter::Original
+        || (ui.input(|i| i.key_down(egui::Key::Backslash))
+            // a key held for a dialog, or for an update's card, is not the photo's
+            && ui.memory(|m| m.top_modal_layer()).is_none());
     if (split || show_before || split_view)
         && let Some(job) = app.session.render_job(id, sw.max(8), sh.max(8), true, !crop_tool)
     {
