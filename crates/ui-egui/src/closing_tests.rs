@@ -312,13 +312,14 @@ fn an_offer_waits_for_the_dialog_on_the_screen() {
 // ------------------------------------------------------------------------------- the card's keyboard
 
 /// What a key could change: the photo shown, the selection, its rating and flag, how many photos there are, the
-/// view and its zoom.
+/// view and its zoom, and the question asked.
 fn state(h: &mut Headless) -> String {
     let photos = h.app.session.visible_cloned().len();
     let session = &h.app.session;
     let photo = session.catalog.photo(session.active().unwrap()).unwrap();
     let ui = &h.app.ui;
-    format!("{:?} {:?} {} {:?} {} {:?} {:?} {}", photo.id, session.selected(), photo.rating, photo.flag, photos, ui.view, ui.zoom, h.quit_requested())
+    let shown = (ui.view, ui.zoom, &ui.dialog, h.quit_requested());
+    format!("{:?} {:?} {} {:?} {photos} {shown:?}", photo.id, session.selected(), photo.rating, photo.flag)
 }
 
 /// `key` as the system gives it, with the text it types.

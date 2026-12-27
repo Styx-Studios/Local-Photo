@@ -158,10 +158,14 @@ fn a_mask_name_is_not_given_to_the_next_photos_mask() {
     h.settle(SETTLE);
     let (own, others) = (masks(&h, first)[0].clone(), masks(&h, second)[0].clone());
     assert_eq!(own.id, others.id, "or the test proves nothing");
-    for component in [None, Some(0)] {
+    for (component, field) in [(None, format!("maskRename:{}", own.id)), (Some(0), "componentRename:0".into())] {
+        // Return leaves the panel, and the components are the selected mask's.
+        h.app.ui.right = RightPanel::Masking;
+        ask(&mut h, "engine.execute", json!({"command": "mask.select", "params": {"id": own.id}}));
         h.app.ui.renaming_mask = Some(crate::state::MaskRename { photo: PhotoId(first), mask: own.id, component, text: "Sky".into() });
         h.step();
         h.step();
+        assert!(h.app.widgets.iter().any(|(id, _)| *id == field), "{field} is not open");
         show(&mut h, second);
         ask(&mut h, "ui.key", json!({"key": "Enter"}));
         assert!(h.app.ui.renaming_mask.is_none(), "{component:?}");
