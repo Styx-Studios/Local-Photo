@@ -392,7 +392,7 @@ fn no_key_reaches_the_photos_under_any_modal() {
     app.run("photo.rate", json!({"rating": 3})).unwrap();
     let ctx = egui::Context::default();
     let rating = |app: &LocalPhotoApp| app.session.catalog.photo(id).unwrap().rating;
-    let mut pass = |app: &mut LocalPhotoApp, modal: bool, key: Option<Key>| {
+    let pass = |app: &mut LocalPhotoApp, modal: bool, key: Option<Key>| {
         let events = key.map(|key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
         let mut out = ctx.run_ui(egui::RawInput { events: events.into_iter().collect(), ..Default::default() }, |ui| {
             crate::shortcuts::handle(app, ui.ctx());
