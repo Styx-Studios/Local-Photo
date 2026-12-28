@@ -1660,7 +1660,7 @@ fn every_last_sidecar_within_reach_is_written_after_the_deadline() {
         true
     }));
     s.media.availability.run_in_background(std::sync::Arc::new(|| {}));
-    let path = |p: &localphoto_catalog::Photo| match &p.source {
+    let path = |p: &std::sync::Arc<localphoto_catalog::Photo>| match &p.source {
         localphoto_catalog::Source::File { path } => path.clone(),
         other => panic!("not a file: {other:?}"),
     };
