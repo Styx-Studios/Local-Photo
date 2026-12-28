@@ -179,6 +179,18 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
         Dialog::RenamePerson { from: "Ann".into(), to: "Anna".into(), merge: false },
         crate::panels::keyword_list::edit_dialog(&app, "Harbour"),
         crate::panels::keyword_list::create_dialog_inside(&app, Some("Harbour".into())),
+        Dialog::KeywordSet { replaces: Some("Weddings".into()), name: "Weddings".into(), slots: Vec::new(), as_new: false },
+        Dialog::ManageEffects {
+            search: String::new(),
+            selected: vec!["Soft Glow".into()],
+            rename: None,
+            confirm_delete: false,
+            new_group: String::new(),
+        },
+        Dialog::DeleteEffects { names: vec!["Glow".into()] },
+        Dialog::LabelNames { names: vec!["To print".into()], save_as: String::new() },
+        Dialog::CaptureTime { mode: "set".into(), time: "2026-01-01T10:00:00".into(), days: 0, hours: 0, minutes: 0, zone: 0.0 },
+        Dialog::AllMetadata { title: "one.png".into(), rows: json!([]), search: String::new() },
     ];
     let mut libraries = [&first, &second].into_iter().cycle();
     for dialog in known {
@@ -187,7 +199,13 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
         assert_eq!(app.ui.dialog, None, "{dialog:?}");
     }
     // A dialog that names nothing of the library stays.
-    for dialog in [Dialog::About, crate::panels::keyword_list::create_dialog_inside(&app, None)] {
+    let unnamed = [
+        Dialog::About,
+        crate::panels::keyword_list::create_dialog_inside(&app, None),
+        Dialog::KeywordSet { replaces: None, name: "Weddings".into(), slots: Vec::new(), as_new: false },
+        Dialog::SaveEffect { name: "Glow".into(), group: String::new(), fields: Vec::new(), amount: true, brush: false },
+    ];
+    for dialog in unnamed {
         app.ui.dialog = Some(dialog.clone());
         app.run("app.openLibrary", json!({"path": libraries.next()})).unwrap();
         assert_eq!(app.ui.dialog, Some(dialog));

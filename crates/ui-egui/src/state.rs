@@ -1127,8 +1127,8 @@ impl Dialog {
         Dialog::CreatePreset { name: String::new(), group: "User Presets".into(), groups: default_preset_groups() }
     }
 
-    /// Whether it is about photos, albums, keywords, people or folders of the open library that it knows or counted: in
-    /// another library its OK would act on others. (Moving photos, the import review and the Lightroom import carry
+    /// Whether it is about photos, albums, keywords, people, folders or presets of the open library that it knows,
+    /// counted or shows: in another library its OK would act on others. (Moving photos, the import review and the Lightroom import carry
     /// their library, and say it themselves.)
     pub(crate) fn names_items(&self) -> bool {
         match self {
@@ -1136,6 +1136,9 @@ impl Dialog {
             Dialog::DeleteKeyword { .. } | Dialog::RemoveFolder { .. } | Dialog::SynchronizeFolder { .. } => true,
             Dialog::RenameKeyword { .. } | Dialog::MoveKeyword { .. } | Dialog::MergeKeywords { .. } | Dialog::RenamePerson { .. } => true,
             Dialog::KeywordTag { editing, parent, .. } => editing.is_some() || parent.is_some(),
+            Dialog::KeywordSet { replaces, .. } => replaces.is_some(),
+            Dialog::ManageEffects { .. } | Dialog::DeleteEffects { .. } | Dialog::LabelNames { .. } => true,
+            Dialog::CaptureTime { .. } | Dialog::AllMetadata { .. } => true,
             Dialog::NewAlbum { parent, .. } | Dialog::NewSmartAlbum { parent, .. } => parent.is_some(),
             Dialog::SmartRules { id, parent, .. } => id.is_some() || parent.is_some(),
             Dialog::TextPrompt { params, .. } => params.as_object().is_some_and(|p| !p.is_empty()),
