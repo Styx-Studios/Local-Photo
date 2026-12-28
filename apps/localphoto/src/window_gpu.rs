@@ -790,6 +790,22 @@ mod tests {
         }
     }
 
+    /// Forced by hand right after vulkan ended a start, DX12 fails its probe: its second failure, though vulkan's came
+    /// between the two.
+    #[test]
+    fn a_probe_that_fails_counts_after_the_failure_of_another() {
+        let d = dir("between");
+        dies(&d, 1, DX);
+        dies(&d, 2, VK);
+        let files = start(&d, 3);
+        files.take_failed();
+        files.arm(DX);
+        files.failed_probe(DX);
+        files.arm(GL);
+        files.started(GL);
+        assert_eq!(remembered(&d), [GL]);
+    }
+
     /// Away from Windows there are two: wgpu, with all its backends, and glow. The failure of one backend forced by hand
     /// is of neither, and the starts without it don't change.
     #[test]
