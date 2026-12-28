@@ -162,7 +162,9 @@ keeps the library from being switched as a merge does.
 
 A row that comes or goes moves the ones under it, and a photo dropped on a folder moves its file there. What a worker
 thread finds out about files changes the sidebar only while no button is down (`rows_held` in `panels/left.rs`), and is
-compared with the catalog as it is by then.
+compared with the catalog as it is by then. The catalog itself is not held: an import or Synchronize adds folders whenever
+it gets to them. The guard is in the drop (`folder_steady_in`): a folder that came where it is less than 0.3 s ago takes no
+photo, and the person is told. Scrolling the sidebar doesn't count, and a quick drop on folders that stood still is taken.
 
 ## Build
 ```

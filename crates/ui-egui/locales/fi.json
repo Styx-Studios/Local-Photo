@@ -245,6 +245,7 @@
   "Camera make and model": "Kameran merkki ja malli",
   "Cameras and Cards": "Kamerat ja kortit",
   "Can't be moved here": "Tänne ei voi siirtää",
+  "The folders moved under the pointer: no photo was moved. Drop them again.": "Kansiot siirtyivät osoittimen alla: yhtään kuvaa ei siirretty. Pudota ne uudelleen.",
   "Cancel": "Peruuta",
   "Cancel AI Mask Model Download": "Peruuta tekoälymaskimallin lataus",
   "Cancel Background Task": "Peruuta taustatehtävä",

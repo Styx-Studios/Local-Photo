@@ -674,7 +674,11 @@ pub fn show(app: &mut LocalPhotoApp, ui: &mut egui::Ui) {
             drag_auto_scroll(app, ui);
             // where the visible part of the content starts (screen y), for the pinned header
             let view_top = ui.cursor().top() + viewport.min.y;
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique("left-view-top"), view_top));
+            let content_top = ui.cursor().top();
+            ui.data_mut(|d| {
+                d.insert_temp(egui::Id::unique("left-view-top"), view_top);
+                d.insert_temp(egui::Id::unique("left-content-top"), content_top);
+            });
             // rows are as wide as the widest one needs (last frame), at least the panel
             let wide = viewport.width().max(content_width(ui.ctx()));
             ui.set_min_width(wide);
@@ -1896,6 +1900,7 @@ fn folder_rows(app: &mut LocalPhotoApp, ui: &mut egui::Ui, nodes: &[FolderNode],
         // a row whose path would cover other disks' photos too only opens and closes
         let name = if n.selectable { n.name.clone() } else { crate::i18n::tr("This Computer").to_string() };
         let id = format!("libfolder:{}", n.path);
+        note_folder_place(app, ui, &n.path);
         if !out_of_sight(app, ui, &id, &name, Some(n.count), indent, n.label.is_some()) {
             folder_row(app, ui, n, &id, &name, indent, open_id, &mut open);
         }
@@ -1940,6 +1945,52 @@ fn folder_row(app: &mut LocalPhotoApp, ui: &mut egui::Ui, n: &FolderNode, id: &s
     row_menu(app, &resp, n);
 }
 
+/// How long (seconds) a folder must have stood where it is for photos to be dropped on it: a row that has just come
+/// under the pointer is not the one the person pointed at.
+const FOLDER_STEADY_SECONDS: f64 = 0.3;
+
+/// Where the Folders rows are in the sidebar's content while photos are dragged, so scrolling it moves none, and since
+/// when (seconds). The rows there as the drag began have always been there.
+#[derive(Clone, Default)]
+struct FolderPlaces {
+    /// The frames the drag began in and was last seen in.
+    began: u64,
+    seen: u64,
+    rows: std::collections::HashMap<String, (f32, f64)>,
+}
+
+fn folder_places() -> egui::Id {
+    egui::Id::unique("folder-places")
+}
+
+/// The Folders row of `path`, in sight or not, is about to be drawn at the cursor.
+fn note_folder_place(app: &LocalPhotoApp, ui: &egui::Ui, path: &str) {
+    if app.ui.dragging_photos.is_none() {
+        return;
+    }
+    let (now, frame, row_top) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr(), ui.cursor().top());
+    ui.data_mut(|d| {
+        let top = row_top - d.get_temp::<f32>(egui::Id::unique("left-content-top")).unwrap_or_default();
+        let places = d.get_temp_mut_or_default::<FolderPlaces>(folder_places());
+        if places.seen.saturating_add(1) < frame {
+            *places = FolderPlaces { began: frame, ..Default::default() };
+        }
+        places.seen = frame;
+        let since = if places.began == frame { f64::NEG_INFINITY } else { now };
+        let place = places.rows.entry(path.to_owned()).or_insert((top, since));
+        if (place.0 - top).abs() > 1.0 {
+            *place = (top, since);
+        }
+    });
+}
+
+/// How long (seconds) until the Folders row of `path` has been where it is for [`FOLDER_STEADY_SECONDS`].
+fn folder_steady_in(ui: &egui::Ui, path: &str) -> f64 {
+    let now = ui.input(|i| i.time);
+    let since = ui.data_mut(|d| d.get_temp_mut_or_default::<FolderPlaces>(folder_places()).rows.get(path).map(|(_, since)| *since));
+    since.map_or(0.0, |since| (since + FOLDER_STEADY_SECONDS - now).max(0.0))
+}
+
 /// How long photos dragged over a closed Folders row wait before it opens, so a folder inside it
 /// can be reached.
 const SPRING_OPEN_SECONDS: f64 = 0.7;
@@ -1948,7 +1999,8 @@ const SPRING_OPEN_SECONDS: f64 = 0.7;
 /// disk (`photo.moveToFolder`, one undo step). The row lights up and the dragged label says where
 /// they will go, as the same gesture onto an album only adds them to it. Held over a closed row,
 /// it opens. Photos that can't go there leave it dark (a row covering several disks; Local photos,
-/// not in the library) and a release says why; photos already there say so.
+/// not in the library) and a release says why; photos already there say so. The list also moves by itself, as an import
+/// adds folders: a row that has just come where it is takes nothing yet ([`folder_steady_in`]).
 fn folder_drop_target(app: &mut LocalPhotoApp, ui: &mut egui::Ui, resp: &egui::Response, n: &FolderNode, open_id: egui::Id, open: &mut bool) {
     let Some(ids) = app.ui.dragging_photos.clone() else { return };
     // only where the row can be seen: not scrolled out of the sidebar or beneath the pinned header
@@ -1989,6 +2041,16 @@ fn folder_drop_target(app: &mut LocalPhotoApp, ui: &mut egui::Ui, resp: &egui::R
     if all_here {
         if released {
             app.ui.dragging_photos = None;
+        }
+        return;
+    }
+    let steady_in = folder_steady_in(ui, &n.path);
+    if steady_in > 0.0 {
+        if released {
+            app.ui.dragging_photos = None;
+            app.toast(ui.ctx(), crate::i18n::tr("The folders moved under the pointer: no photo was moved. Drop them again."));
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(steady_in));
         }
         return;
     }

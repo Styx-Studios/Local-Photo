@@ -30,17 +30,22 @@ fn folders(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     (root, trip, home)
 }
 
+/// Add the photo at `path` to the catalog.
+fn add(session: &mut localphoto_engine::Session, path: &Path, local: bool) {
+    use localphoto_catalog::{Op, Photo, Source};
+    let id = session.catalog.alloc_photo_id();
+    let name = path.file_name().unwrap().to_string_lossy().to_string();
+    let mut p = Photo::new(id, Source::File { path: path.to_string_lossy().into() }, &name, "PNG", 8, 8, "2026-01-01T10:00:00");
+    p.local = local;
+    session.catalog.apply(Op::AddPhoto { photo: Box::new(p) }).unwrap();
+}
+
 /// The photos at `paths` in the catalog (`local`: browsed, not in the library), in the grid with
 /// the sidebar out, tall enough for the Folders section.
 fn app(paths: &[(PathBuf, bool)]) -> Headless {
-    use localphoto_catalog::{Op, Photo, Source};
     let mut session = localphoto_engine::Session::new().with_fs();
     for (path, local) in paths {
-        let id = session.catalog.alloc_photo_id();
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        let mut p = Photo::new(id, Source::File { path: path.to_string_lossy().into() }, &name, "PNG", 8, 8, "2026-01-01T10:00:00");
-        p.local = *local;
-        session.catalog.apply(Op::AddPhoto { photo: Box::new(p) }).unwrap();
+        add(&mut session, path, *local);
     }
     let mut h = Headless::new(LocalPhotoApp::new(session, Services { png: None, ..Default::default() }), [1300.0, 1600.0], 1.0);
     let r = h.request("ui.set", json!({"view": "photoGrid", "leftPanel": true, "sidebar": ["folders"]}), std::time::Duration::from_secs(10));
@@ -415,6 +420,95 @@ fn the_folders_stay_still_under_a_dragged_photo() {
     release(&mut h, target.center());
     assert!(home.join("beach.png").is_file(), "where it was pointed at: {}", toast(&h));
     assert!(h.step_until(T, |h| widget(h, "source:missing").is_some()), "said once the button is up");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The beach photo and the garden one, the folder holding both folders open, and no question before a move.
+fn ready_to_drop(root: &Path, trip: &Path, home: &Path, more: &[PathBuf]) -> Headless {
+    let mut photos = vec![(trip.join("beach.png"), false), (home.join("garden.png"), false)];
+    photos.extend(more.iter().map(|p| (p.clone(), false)));
+    let mut h = app(&photos);
+    click(&mut h, &format!("libraryFolderToggle:{}", folder_key(root)));
+    h.app.ui.settings.ask_before_move = false;
+    assert!(h.settle(T));
+    h
+}
+
+/// An import adds a folder above the one a photo is held over, and another folder is under the pointer: as the photo is
+/// let go, or too short a time before for the person to see it. It stays where it is; dropped again, it moves.
+#[test]
+fn a_photo_let_go_as_the_folders_move_stays_where_it_is() {
+    for frames in [0, 6] {
+        let (root, trip, home) = folders(&format!("list-moves-{frames}"));
+        let mut h = ready_to_drop(&root, &trip, &home, &[]);
+        let beach = id_of(&h, "beach.png");
+        let target = folder_row(&h, &home).unwrap();
+        let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
+        press(&mut h, from);
+        glide(&mut h, from, target.center());
+        assert_eq!(hint(&h).as_deref(), Some("Move 1 photo to “home”"));
+        let early = root.join("early");
+        std::fs::create_dir_all(&early).unwrap();
+        std::fs::copy(home.join("garden.png"), early.join("new.png")).unwrap();
+        add(&mut h.app.session, &early.join("new.png"), false);
+        for _ in 0..frames {
+            h.step();
+        }
+        release(&mut h, target.center());
+        assert_eq!(folder_row(&h, &early).map(|r| r.top()), Some(target.top()), "it took the place of home");
+        assert!(trip.join("beach.png").is_file(), "{frames} frames: {}", toast(&h));
+        assert!(toast(&h).starts_with("The folders moved under the pointer"), "{frames} frames: {}", toast(&h));
+        assert!(h.app.ui.dragging_photos.is_none(), "the drag ended");
+        let target = folder_row(&h, &home).unwrap();
+        drop_beach(&mut h, beach, target);
+        assert!(home.join("beach.png").is_file(), "{frames} frames: {}", toast(&h));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// The folders stood still: a photo thrown on one between two frames is taken, though the row never lit up.
+#[test]
+fn a_quick_drop_is_taken() {
+    let (root, trip, home) = folders("quick");
+    let mut h = ready_to_drop(&root, &trip, &home, &[]);
+    let beach = id_of(&h, "beach.png");
+    let target = folder_row(&h, &home).unwrap();
+    let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
+    press(&mut h, from);
+    h.app.synthetic.push(egui::Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+    h.step();
+    assert_eq!(h.app.ui.dragging_photos, Some(vec![beach]));
+    h.app.synthetic.push(egui::Event::PointerMoved(target.center()));
+    release(&mut h, target.center());
+    assert!(home.join("beach.png").is_file(), "{}", toast(&h));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The person scrolls the sidebar with the photo held: the folders moved for them, and the one under the pointer takes it.
+#[test]
+fn a_drop_while_the_sidebar_scrolls_is_taken() {
+    let (root, trip, home) = folders("scrolls");
+    let many: Vec<PathBuf> = (0..70).map(|i| root.join(format!("f{i:02}")).join(format!("a{i:02}.png"))).collect();
+    for file in &many {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::copy(home.join("garden.png"), file).unwrap();
+    }
+    let mut h = ready_to_drop(&root, &trip, &home, &many);
+    let beach = id_of(&h, "beach.png");
+    let (row, target) = (root.join("f20"), folder_row(&h, &root.join("f20")).unwrap());
+    let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
+    press(&mut h, from);
+    glide(&mut h, from, target.center());
+    h.app.synthetic.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -90.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    assert!(h.step_until(T, |h| folder_row(h, &row).unwrap().bottom() < target.center().y), "scrolled");
+    release(&mut h, target.center());
+    assert!(!trip.join("beach.png").exists(), "{}", toast(&h));
     let _ = std::fs::remove_dir_all(&root);
 }
 
