@@ -74,6 +74,7 @@ pub struct LeftBehind {
     generation: u64,
     sidecars: std::collections::BTreeSet<localphoto_catalog::PhotoId>,
     target_album: Option<localphoto_catalog::AlbumId>,
+    auto_import_seen: std::collections::HashMap<String, u64>,
 }
 
 pub struct Library {
@@ -764,15 +765,22 @@ impl Session {
     /// What opening a library forgets and [`Session::take_back`] gives back, for one that is closed to open another
     /// and has to be opened again.
     pub fn left_behind(&self) -> LeftBehind {
-        LeftBehind { generation: self.library_generation, sidecars: self.unsaved_sidecars.clone(), target_album: self.target_album }
+        LeftBehind {
+            generation: self.library_generation,
+            sidecars: self.unsaved_sidecars.clone(),
+            target_album: self.target_album,
+            auto_import_seen: self.auto_import_seen.clone(),
+        }
     }
 
-    /// The library `left` came from is open again: its XMP sidecars wait as before, its target album is the target, and
-    /// what was asked in it can still be answered (it is the same [`Session::library_generation`]).
+    /// The library `left` came from is open again: its XMP sidecars wait as before, its target album is the target, the
+    /// files Auto Import tried for it are not tried again, and what was asked in it can still be answered (it is the same
+    /// [`Session::library_generation`]).
     pub fn take_back(&mut self, mut left: LeftBehind) {
         self.library_generation = left.generation;
         self.unsaved_sidecars.append(&mut left.sidecars);
         self.target_album = left.target_album;
+        self.auto_import_seen = left.auto_import_seen;
     }
 
     fn view_json(&self) -> Vec<u8> {

@@ -246,10 +246,12 @@ fn a_switch_that_fails_gives_back_what_waited() {
     app.session.media.availability.set_probe(std::sync::Arc::new(move |_| there.load(Ordering::SeqCst)));
     let album = app.run("album.create", json!({"name": "Prints"})).unwrap()["id"].as_u64().unwrap();
     app.run("album.setTarget", json!({"id": album})).unwrap();
+    app.session.auto_import_seen.insert("tried.png".into(), 7);
     let e = app.run("app.openLibrary", json!({"path": damaged_library(&dir)})).unwrap_err();
     assert!(e.contains(localphoto_catalog::journal::SNAPSHOT) && !e.contains("reopening"), "{e}");
     assert!(app.session.library.as_ref().unwrap().dir.ends_with("lib"), "the current library stays");
     assert_eq!((app.session.unsaved_sidecars(), app.session.target_album.map(|a| a.0)), (1, Some(album)));
+    assert_eq!(app.session.auto_import_seen.get("tried.png"), Some(&7));
     online.store(true, Ordering::SeqCst);
     assert_eq!(app.session.retry_unsaved_sidecars(), 1);
     assert!(dir.join("files/one.xmp").is_file());
