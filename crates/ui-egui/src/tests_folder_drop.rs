@@ -446,6 +446,8 @@ fn a_photo_let_go_as_the_folders_move_stays_where_it_is() {
         let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
         press(&mut h, from);
         glide(&mut h, from, target.center());
+        // (one event a frame: the last one is still to come)
+        h.step();
         assert_eq!(hint(&h).as_deref(), Some("Move 1 photo to “home”"));
         let early = root.join("early");
         std::fs::create_dir_all(&early).unwrap();
@@ -476,9 +478,11 @@ fn a_quick_drop_is_taken() {
     let from = widget(&h, &format!("thumb:{beach}")).unwrap().center();
     press(&mut h, from);
     h.app.synthetic.push(egui::Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+    // (one event a frame: the button, then the move)
+    h.step();
     h.step();
     assert_eq!(h.app.ui.dragging_photos, Some(vec![beach]));
-    h.app.synthetic.push(egui::Event::PointerMoved(target.center()));
+    // the pointer gets there and the button goes up in the same frame
     release(&mut h, target.center());
     assert!(home.join("beach.png").is_file(), "{}", toast(&h));
     let _ = std::fs::remove_dir_all(&root);
