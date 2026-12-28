@@ -22,6 +22,7 @@
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupExisting};
 use eframe::wgpu;
 use localphoto_engine::gpu::backend::{self, Backends, WindowRenderer};
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Seek as _, Write as _};
 use std::path::PathBuf;
@@ -441,14 +442,14 @@ pub fn relaunch_after_failure(files: &Files, tries: u32, control: &Handle) -> bo
     let Ok(exe) = std::env::current_exe() else { return false };
     log::warn!("window: the renderer failed to start; starting again with the next one");
     files.give_up();
-    next_start(exe, tries, control).spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
+    next_start(exe, std::env::args_os().skip(1), tries, control).spawn().map_err(|e| log::error!("window: could not start again: {e}")).is_ok()
 }
 
-/// This app started once more with the same arguments, given the `control` channel, closed here.
-fn next_start(exe: PathBuf, tries: u32, control: &Handle) -> std::process::Command {
+/// This app started once more with the same arguments, `args`, given the `control` channel, closed here.
+fn next_start(exe: PathBuf, args: impl IntoIterator<Item = OsString>, tries: u32, control: &Handle) -> std::process::Command {
     let mut next = std::process::Command::new(exe);
     // `hand_over` passes the token on, whichever way it came: not on a command line, where others read it.
-    next.args(crate::control_args::without_token(std::env::args_os().skip(1))).env(RETRY_VAR, (tries + 1).to_string());
+    next.args(crate::control_args::without_token(args)).env(RETRY_VAR, (tries + 1).to_string());
     control.hand_over(&mut next);
     next
 }
@@ -470,10 +471,12 @@ mod tests {
     fn the_next_start_gets_the_control_channel() {
         let tmp = craft_mcp::control_auth::testing::TestTokenDir::new("next-start").unwrap();
         let tokens = tmp.path().join("tokens");
-        let token = std::ffi::OsString::from("a-token-the-user-chose-0123456789");
+        let token = OsString::from("a-token-the-user-chose-0123456789");
         let control = crate::control_server::tests::open_channel_in(tokens.clone(), Some(token.clone()));
         assert_eq!(std::fs::read_dir(&tokens).unwrap().count(), 1, "the channel is open");
-        let next = next_start(PathBuf::from("localphoto"), 1, &control.handle());
+        let args = [OsString::from("--control-token"), token.clone(), OsString::from("a.jpg")];
+        let next = next_start(PathBuf::from("localphoto"), args, 1, &control.handle());
+        assert_eq!(next.get_args().collect::<Vec<_>>(), ["a.jpg"], "others read a command line");
         let env = |name: &str| next.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v);
         assert_eq!(env("LOCALPHOTO_CONTROL_TOKEN"), Some(token.as_os_str()));
         assert_eq!(env(RETRY_VAR), Some(std::ffi::OsStr::new("2")));
@@ -671,6 +674,8 @@ mod tests {
         assert_eq!(unprobed(Some(VK), Some(glow), &[wgpu]), wgpu, "chosen by hand");
         // The name of several backends at once is read back.
         assert_eq!(Files::parse(&format!("{}\n", wgpu.name())), [wgpu]);
+        // (on Windows there is one, with a name of its own)
+        assert_eq!(Files::parse("wgpu\n"), [wgpu]);
     }
 
     #[test]
