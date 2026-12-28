@@ -191,6 +191,20 @@ fn switching_libraries_forgets_what_goes_by_a_number() {
         Dialog::LabelNames { names: vec!["To print".into()], save_as: String::new() },
         Dialog::CaptureTime { mode: "set".into(), time: "2026-01-01T10:00:00".into(), days: 0, hours: 0, minutes: 0, zone: 0.0 },
         Dialog::AllMetadata { title: "one.png".into(), rows: json!([]), search: String::new() },
+        Dialog::Merge { opts: crate::merge::MergeDialog::default() },
+        Dialog::ConfirmDelete { count: 1 },
+        Dialog::NewAlbum { name: String::new(), folder: false, parent: Some(1), include_selected: false },
+        Dialog::NewSmartAlbum { name: String::new(), parent: Some(1) },
+        Dialog::SmartRules { id: Some(1), name: "Best".into(), rules: Default::default(), parent: None },
+        Dialog::SmartRules { id: None, name: "Best".into(), rules: Default::default(), parent: Some(1) },
+        Dialog::TextPrompt {
+            title: "Rename Version".into(),
+            hint: String::new(),
+            value: "Print".into(),
+            command: "version.rename".into(),
+            params: json!({"id": 1}),
+            key: "name".into(),
+        },
     ];
     let mut libraries = [&first, &second].into_iter().cycle();
     for dialog in known {
