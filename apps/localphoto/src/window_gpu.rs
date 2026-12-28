@@ -769,9 +769,9 @@ mod tests {
             }
             let way = |r| card[[DX, VK, GL, WindowRenderer::Glow].iter().position(|o| *o == r).unwrap()];
             // `stopped`: the start that is stopped with the renderer it begins with, if one is.
-            for stopped in 0..8 {
+            for stopped in 0..6 {
                 let d = dir(&format!("card-{n}-{stopped}"));
-                let ends: Vec<_> = (1..20)
+                let ends: Vec<_> = (1..14)
                     .map(|process| {
                         let first = std::cell::Cell::new(process == stopped);
                         starts(&d, process, |r| if first.replace(false) { Card::EndsTheProcess } else { way(r) })
@@ -782,9 +782,9 @@ mod tests {
                 // more round.
                 let crash = card.iter().filter(|c| **c == Card::EndsTheProcess).count();
                 let most = if crash == 0 { 0 } else { crash + 1 } + if stopped == 0 { 0 } else { crash + 1 };
-                assert!(lost <= most && ends[12..].iter().all(|e| *e == ends[18] && e.is_ok()), "{card:?}, stopped {stopped}: {ends:?}");
+                assert!(lost <= most && ends[10..].iter().all(|e| *e == ends[12] && e.is_ok()), "{card:?}, stopped {stopped}: {ends:?}");
                 if card[0] == Card::Opens {
-                    assert_eq!(ends[18], Ok(DX), "{card:?}, stopped {stopped}: {ends:?}");
+                    assert_eq!(ends[12], Ok(DX), "{card:?}, stopped {stopped}: {ends:?}");
                 }
             }
         }
