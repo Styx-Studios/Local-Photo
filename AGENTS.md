@@ -119,8 +119,10 @@ renderer is marked before its driver is touched, so a crash there leaves it for 
 
 One start that dies proves nothing against a renderer (the computer went down, somebody stopped it). The marker is
 locked by its process, so a window still opening is never taken for a failure. After one failure the window opens with
-the next renderer, which is not remembered, and the start after that tries the first again; two failures in a row put it
-back for good. A card that always crashes costs two starts, never more: keep both halves of the rule.
+the next renderer, which is not remembered, and the start after that tries the first again; two failures in a row of
+that same one put it back for good, and the crash of one that stood in for it is not the second. A card that always
+crashes costs two starts with its first choice and one with each stand-in that crashes too, never more: keep both halves
+of the rule.
 
 No failure to start ends in silence. `startup_failure.rs` says it on standard error and in the log and, on Windows, where
 nobody reads standard error and no program drives the app, in a message box; `graphics.log` says what was tried.

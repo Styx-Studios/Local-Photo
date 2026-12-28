@@ -110,8 +110,10 @@ unless that renderer was forced (#1624). The renderer
 that worked is remembered in the settings folder (`window-renderer`); a start that dies before the window is up
 leaves `window-init-<process>.marker` (locked while the process lives), and the next start (relaunched automatically
 when it can be, at most 4 times) tries that renderer last. A single failure is only noted (`window-failures`): the start
-after that tries the same renderer again, and a second failure in a row makes the one that worked the remembered one. To
-go back to a renderer put aside, start once with it forced, or delete `window-renderer`. `LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; DX12 stays
+after that tries the same renderer again, and its second failure in a row makes the one that worked the remembered one.
+A renderer that crashes while it stands in for the first choice is noted too and left for last, but does not count as
+that second failure. To go back to a renderer put aside, start once with it forced, or delete `window-renderer`.
+`LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; DX12 stays
 first because a broken Vulkan driver can crash the process uncatchably (#136). Compute keeps its own
 device and falls back to the CPU as before.
 

@@ -12,9 +12,9 @@
 //!   starts that next launch right away.
 //! - The renderer that worked is remembered (`<config>/window-renderer`) and tried first next time, but not when
 //!   it only stood in for one that failed once: a start also ends because the computer went down or somebody
-//!   stopped it. The one that failed gets another chance at the next start, and a second failure in a row
-//!   (`<config>/window-failures`) settles it. `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`)
-//!   forces one.
+//!   stopped it. The one that failed gets another chance at the next start, and its second failure in a row
+//!   (`<config>/window-failures`) settles it; the failure of another that stood in for it is not its second.
+//!   `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`) forces one.
 //! - What each step came to is in `graphics.log` ([`crate::graphics_log`]).
 //!
 //! The suite's own start (`craft_platform::graphics::Launch`) is not used: `AGENTS.md` says why.
@@ -62,6 +62,8 @@ pub struct Files {
     dir: Option<PathBuf>,
     /// The process its marker is named after.
     process: u32,
+    /// The renderers in the order they are tried where none was remembered and none failed.
+    chain: Vec<WindowRenderer>,
     /// The marker of this start, locked: the system lets go of the lock when the process ends, however it ends, so
     /// another start tells a window that is still opening from one that died (a number alone is given again).
     armed: Mutex<Option<File>>,
@@ -80,10 +82,16 @@ pub struct Failed {
 
 impl Files {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Self::of_process(dir, std::process::id())
+        // (away from Windows none is probed, and there are the two of `unprobed`)
+        let chain = if cfg!(windows) {
+            backend::window_renderer_order(None, None, &[], std::env::consts::OS, wgpu::Instance::enabled_backend_features(), true)
+        } else {
+            vec![WindowRenderer::Wgpu(backend::window_backends()), WindowRenderer::Glow]
+        };
+        Self::of_process(dir, std::process::id(), chain)
     }
-    fn of_process(dir: Option<PathBuf>, process: u32) -> Self {
-        Self { dir, process, armed: Mutex::new(None), avoids: AtomicBool::new(false) }
+    fn of_process(dir: Option<PathBuf>, process: u32, chain: Vec<WindowRenderer>) -> Self {
+        Self { dir, process, chain, armed: Mutex::new(None), avoids: AtomicBool::new(false) }
     }
     fn marker(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.join(format!("{MARKER}-{}{MARKER_END}", self.process)))
@@ -144,29 +152,44 @@ impl Files {
     }
 
     /// What failed before this start. Right after a failure every renderer that failed is left for last; after a
-    /// start that went well none is, and the one that failed once is tried again.
+    /// start that went well the first choice among them is tried again, and only the others are.
     pub fn take_failed(&self) -> Failed {
         let died = self.take_markers();
-        let Some(&last) = died.last() else { return Failed::default() };
         let mut failures = Self::read(self.failures());
-        failures.extend(died);
-        // (forced by hand, a renderer can fail any number of times)
-        failures.truncate(16);
-        Self::write(self.failures(), &failures);
+        let last = died.last().copied();
         let mut avoid = Vec::new();
-        for r in failures {
-            if !avoid.contains(&r) {
-                avoid.push(r);
+        let again = if last.is_some() {
+            failures.extend(died);
+            // (forced by hand, a renderer can fail any number of times: the oldest failures go)
+            failures.drain(..failures.len().saturating_sub(16));
+            Self::write(self.failures(), &failures);
+            self.avoids.store(true, Ordering::Relaxed);
+            None
+        } else {
+            // (forced by hand in a start before, one out of the chain is in nobody's way)
+            failures.retain(|r| self.chain.contains(r));
+            self.first_choice(&failures)
+        };
+        for r in &failures {
+            if Some(*r) != again && !avoid.contains(r) {
+                avoid.push(*r);
             }
         }
-        self.avoids.store(true, Ordering::Relaxed);
-        Failed { last: Some(last), avoid }
+        // Where every one failed, the one that failed less comes first, or it would be the same one for ever.
+        avoid.sort_by_key(|r| count(&failures, *r));
+        Failed { last, avoid }
     }
 
-    /// `r` failed its probe: when it failed the last time too, that settles it.
+    /// The one of `failures` that would be tried before the others, had none failed.
+    fn first_choice(&self, failures: &[WindowRenderer]) -> Option<WindowRenderer> {
+        let remembered = Self::read(self.remembered());
+        remembered.iter().chain(&self.chain).find(|r| failures.contains(r)).copied()
+    }
+
+    /// `r` failed its probe: when it failed before and has opened no window since, that settles it.
     fn failed_probe(&self, r: WindowRenderer) {
         let mut failures = Self::read(self.failures());
-        if failures == [r] {
+        if failures.contains(&r) {
             failures.push(r);
             Self::write(self.failures(), &failures);
         }
@@ -211,9 +234,9 @@ impl Files {
         }
     }
 
-    /// The window's renderer is up: clear the marker and remember it, unless it stands in for one that failed only
-    /// once (or that has opened a window since, in another start, and has no failure left). In a start that avoided
-    /// none, nothing was in its way, and what failed before is over.
+    /// The window's renderer is up: clear the marker and remember it, unless it stands in for a better choice that
+    /// failed only once (or that has opened a window since, in another start, and has no failure left). In a start
+    /// that followed no failure, nothing was in its way, and what failed before is over.
     pub fn started(&self, r: WindowRenderer) {
         // (removed while it is locked: nobody finds it without its process)
         if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
@@ -222,9 +245,17 @@ impl Files {
             }
             drop(file);
         }
-        let failures = Self::read(self.failures());
-        if self.avoids.load(Ordering::Relaxed) && failures.len() < 2 && !failures.contains(&r) {
-            return;
+        let mut failures = Self::read(self.failures());
+        if self.avoids.load(Ordering::Relaxed) {
+            let Some(first) = self.first_choice(&failures) else { return };
+            if first != r && self.comes_before(first, r) && count(&failures, first) < 2 {
+                // Its own failures are over; the others wait for the next start.
+                if failures.contains(&r) {
+                    failures.retain(|f| *f != r);
+                    Self::write(self.failures(), &failures);
+                }
+                return;
+            }
         }
         Self::write(self.remembered(), &[r]);
         if !failures.is_empty()
@@ -234,10 +265,19 @@ impl Files {
             log::warn!("window: could not remove {}: {e}", path.display());
         }
     }
+    /// Whether `a` is tried before `b`, had none failed (one that is not in the chain is after all that are).
+    fn comes_before(&self, a: WindowRenderer, b: WindowRenderer) -> bool {
+        Self::read(self.remembered()).iter().chain(&self.chain).find(|r| **r == a || **r == b) == Some(&a)
+    }
     /// The window never came up: its marker is still there.
     pub fn armed(&self) -> bool {
         self.held().is_some()
     }
+}
+
+/// How many of `failures` are `r`'s.
+fn count(failures: &[WindowRenderer], r: WindowRenderer) -> usize {
+    failures.iter().filter(|f| **f == r).count()
 }
 
 /// The renderer for this start: see the module docs.
@@ -283,11 +323,14 @@ pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
 /// and once glow is the one remembered.
 fn unprobed(forced: Option<WindowRenderer>, remembered: Option<WindowRenderer>, avoid: &[WindowRenderer]) -> WindowRenderer {
     let glow = WindowRenderer::Glow;
-    let wgpu_failed = avoid.iter().any(|r| *r != glow) || remembered == Some(glow);
-    if forced == Some(glow) || (forced.is_none() && wgpu_failed && !avoid.contains(&glow)) {
-        return glow;
-    }
-    WindowRenderer::Wgpu(backend::window_backends())
+    let instead = match (avoid.iter().any(|r| *r != glow), avoid.contains(&glow)) {
+        (false, false) => remembered == Some(glow),
+        (wgpu_failed, false) => wgpu_failed,
+        (false, true) => false,
+        // both failed: the one that failed less
+        (true, true) => avoid.first() == Some(&glow),
+    };
+    if forced.map_or(instead, |f| f == glow) { glow } else { WindowRenderer::Wgpu(backend::window_backends()) }
 }
 
 /// The variable that chose the window's renderer, where the choice left nothing else to try: on Windows the
@@ -488,7 +531,8 @@ mod tests {
 
     /// The files as the start of the app in `process` has them.
     fn start(d: &std::path::Path, process: u32) -> Files {
-        Files::of_process(Some(d.to_path_buf()), process)
+        let chain = backend::window_renderer_order(None, None, &[], "windows", Backends::all(), true);
+        Files::of_process(Some(d.to_path_buf()), process, chain)
     }
 
     /// A start that ends before its window comes up: the system lets go of the lock and the marker stays.
@@ -616,6 +660,7 @@ mod tests {
         opens(1, DX);
         dies(&d, 2, WindowRenderer::Wgpu(Backends::GL));
         opens(3, DX);
+        assert!(!start(&d, 0).failures().unwrap().exists(), "nothing better failed: DX12 stands in for none");
         opens(4, DX);
         dies(&d, 5, DX);
         opens(6, VK);
@@ -623,17 +668,186 @@ mod tests {
         assert_eq!(start(&d, 7).take_failed(), Failed::default(), "and it is tried again");
     }
 
-    /// A card that ends the start with every renderer but the last is not asked twice about each.
+    /// A start as [`choose`] makes it, on a computer where a renderer opens the window, fails its probe or ends the
+    /// process, as `card` says: the one that opened it, if any did.
+    fn starts(d: &std::path::Path, process: u32, card: impl Fn(WindowRenderer) -> Card) -> Result<WindowRenderer, WindowRenderer> {
+        let files = start(d, process);
+        let avoid = files.take_failed().avoid;
+        let last_time = Files::read(files.remembered()).first().copied();
+        for r in backend::window_renderer_order(None, last_time, &avoid, "windows", Backends::all(), true) {
+            files.arm(r);
+            match card(r) {
+                Card::Opens => {
+                    files.started(r);
+                    return Ok(r);
+                }
+                Card::FailsItsProbe => files.failed_probe(r),
+                Card::EndsTheProcess => {
+                    files.give_up();
+                    return Err(r);
+                }
+            }
+        }
+        panic!("nothing was left to try");
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Card {
+        Opens,
+        FailsItsProbe,
+        EndsTheProcess,
+    }
+
+    const GL: WindowRenderer = WindowRenderer::Wgpu(Backends::GL);
+
+    /// The start was stopped once, and the driver of vulkan, asked in its place, always ends the process: that is one
+    /// failure of each, and DX12 is tried again. It opens, or it fails a second time, and that settles it.
     #[test]
-    fn every_renderer_that_failed_since_the_last_window_is_left_for_last() {
-        let d = dir("each");
+    fn the_failure_of_a_stand_in_is_not_the_second_of_the_first_choice() {
+        let vulkan_ends = |r| if r == VK { Card::EndsTheProcess } else { Card::Opens };
+        let stopped = |d: &std::path::Path| {
+            assert_eq!(starts(d, 1, |_| Card::Opens), Ok(DX));
+            dies(d, 2, DX);
+            assert_eq!(starts(d, 3, vulkan_ends), Err(VK));
+            assert_eq!(starts(d, 4, vulkan_ends), Ok(GL));
+            assert_eq!(remembered(d), [DX], "gl only stood in for it");
+        };
+        let d = dir("stand-in-opens");
+        stopped(&d);
+        assert_eq!(starts(&d, 5, vulkan_ends), Ok(DX));
+        assert_eq!(remembered(&d), [DX]);
+        assert!(!start(&d, 0).failures().unwrap().exists(), "what failed before is over");
+        // The same, and now DX12 ends the process too.
+        let d = dir("stand-in-dies");
+        stopped(&d);
+        let both_end = |r| if r == DX { Card::EndsTheProcess } else { vulkan_ends(r) };
+        assert_eq!(starts(&d, 5, both_end), Err(DX));
+        assert_eq!(starts(&d, 6, both_end), Ok(GL));
+        assert_eq!(remembered(&d), [GL]);
+        assert_eq!(starts(&d, 7, both_end), Ok(GL), "and no other start is lost");
+        // Or it does not pass its probe: vulkan, which ended the process, is not asked in its place.
+        let d = dir("stand-in-probe");
+        stopped(&d);
+        let refused = |r| if r == DX { Card::FailsItsProbe } else { vulkan_ends(r) };
+        assert_eq!(starts(&d, 5, refused), Ok(GL));
+        assert_eq!(remembered(&d), [GL]);
+    }
+
+    /// The one that opens has no failure left; the one it stands in for keeps its own.
+    #[test]
+    fn a_stand_in_that_had_failed_and_opens_leaves_the_failure_of_the_first_choice() {
+        let d = dir("stand-in-failed");
         dies(&d, 1, DX);
-        assert_eq!(dies(&d, 2, VK).avoid, [DX]);
+        dies(&d, 2, VK);
         let files = start(&d, 3);
         assert_eq!(files.take_failed(), Failed { last: Some(VK), avoid: vec![DX, VK] });
+        files.arm(VK);
+        files.started(VK);
+        assert!(remembered(&d).is_empty());
+        assert_eq!(Files::read(files.failures()), [DX]);
+        // Failures of others, twice or not, are not the first choice's.
+        let d = dir("others-twice");
+        for (process, r) in [(1, VK), (2, DX), (3, VK)] {
+            dies(&d, process, r);
+        }
+        let files = start(&d, 4);
+        files.take_failed();
+        files.arm(GL);
+        files.started(GL);
+        assert!(remembered(&d).is_empty(), "DX12 failed once");
+    }
+
+    /// Whatever a card does, it ends few starts, and from then on the window opens. With one that opens windows, one
+    /// start that was stopped, whichever it was, changes nothing for good.
+    #[test]
+    fn no_card_ends_the_starts_for_ever() {
+        let ways = [Card::Opens, Card::FailsItsProbe, Card::EndsTheProcess];
+        for n in 0..54 {
+            let card = [ways[n % 3], ways[n / 3 % 3], ways[n / 9 % 3], if n < 27 { Card::Opens } else { Card::EndsTheProcess }];
+            if !card.contains(&Card::Opens) {
+                continue;
+            }
+            let way = |r| card[[DX, VK, GL, WindowRenderer::Glow].iter().position(|o| *o == r).unwrap()];
+            // `stopped`: the start that is stopped with the renderer it begins with, if one is.
+            for stopped in 0..8 {
+                let d = dir(&format!("card-{n}-{stopped}"));
+                let ends: Vec<_> = (1..20)
+                    .map(|process| {
+                        let first = std::cell::Cell::new(process == stopped);
+                        starts(&d, process, |r| if first.replace(false) { Card::EndsTheProcess } else { way(r) })
+                    })
+                    .collect();
+                let lost = ends.iter().filter(|e| e.is_err()).count();
+                // Two of the first choice and one of each other that crashes; the start that was stopped may cost one
+                // more round.
+                let crash = card.iter().filter(|c| **c == Card::EndsTheProcess).count();
+                let most = if crash == 0 { 0 } else { crash + 1 } + if stopped == 0 { 0 } else { crash + 1 };
+                assert!(lost <= most && ends[12..].iter().all(|e| *e == ends[18] && e.is_ok()), "{card:?}, stopped {stopped}: {ends:?}");
+                if card[0] == Card::Opens {
+                    assert_eq!(ends[18], Ok(DX), "{card:?}, stopped {stopped}: {ends:?}");
+                }
+            }
+        }
+    }
+
+    /// Away from Windows there are two: wgpu, with all its backends, and glow. The failure of one backend forced by hand
+    /// is of neither, and the starts without it don't change.
+    #[test]
+    fn a_failure_of_one_out_of_the_chain_changes_no_start_after_it() {
+        let d = dir("two");
+        let wgpu = WindowRenderer::Wgpu(backend::window_backends());
+        let start = |process| Files::of_process(Some(d.clone()), process, vec![wgpu, WindowRenderer::Glow]);
+        dies(&d, 1, VK);
+        let files = start(2);
+        assert_eq!(files.take_failed(), Failed { last: Some(VK), avoid: vec![VK] });
         files.arm(WindowRenderer::Glow);
         files.started(WindowRenderer::Glow);
-        assert_eq!(remembered(&d), [WindowRenderer::Glow]);
+        assert!(remembered(&d).is_empty(), "glow only stood in for it");
+        let files = start(3);
+        assert_eq!(files.take_failed(), Failed::default());
+        files.arm(wgpu);
+        files.started(wgpu);
+        assert_eq!(remembered(&d), [wgpu]);
+        assert!(!files.failures().unwrap().exists());
+    }
+
+    /// A renderer the computer hasn't got fails its probe at every start. That is no failure to settle: the next one was
+    /// stopped once, and gets its other chance.
+    #[test]
+    fn a_probe_that_fails_with_no_failure_before_is_not_noted() {
+        let d = dir("no-dx12");
+        let absent = |r| if r == DX { Card::FailsItsProbe } else { Card::Opens };
+        let stopped = |r| if r == VK { Card::EndsTheProcess } else { absent(r) };
+        assert_eq!(starts(&d, 1, stopped), Err(VK));
+        assert_eq!(starts(&d, 2, absent), Ok(GL));
+        assert!(remembered(&d).is_empty(), "vulkan failed once");
+        assert_eq!(starts(&d, 3, absent), Ok(VK));
+        assert_eq!(remembered(&d), [VK]);
+    }
+
+    /// The first choice is the one that worked last time, wherever it is in the chain.
+    #[test]
+    fn the_remembered_renderer_is_the_first_choice() {
+        let d = dir("remembered");
+        let ends = |r| if r == DX { Card::EndsTheProcess } else { Card::Opens };
+        Files::write(start(&d, 0).remembered(), &[GL]);
+        dies(&d, 1, GL);
+        assert_eq!(starts(&d, 2, ends), Err(DX));
+        assert_eq!(starts(&d, 3, ends), Ok(VK));
+        assert_eq!(remembered(&d), [GL], "vulkan only stood in for it");
+        assert_eq!(starts(&d, 4, ends), Ok(GL));
+    }
+
+    /// However many times one forced by hand failed, the last failure counts.
+    #[test]
+    fn the_newest_failure_is_never_the_one_left_out() {
+        let d = dir("many");
+        for process in 1..=20 {
+            dies(&d, process, VK);
+        }
+        dies(&d, 21, DX);
+        assert_eq!(start(&d, 22).take_failed().last, Some(DX));
+        assert_eq!(Files::read(start(&d, 0).failures()).last(), Some(&DX));
     }
 
     /// Tried again, it does not even pass its probe.
@@ -670,6 +884,9 @@ mod tests {
         assert_eq!(unprobed(None, None, &[wgpu]), glow);
         assert_eq!(unprobed(None, Some(glow), &[]), glow);
         assert_eq!(unprobed(None, Some(glow), &[glow]), wgpu);
+        // Both failed: the one that failed less, or it would be the same one for ever.
+        assert_eq!(unprobed(None, None, &[wgpu, glow]), wgpu);
+        assert_eq!(unprobed(None, None, &[glow, wgpu]), glow);
         assert_eq!(unprobed(Some(glow), None, &[]), glow);
         assert_eq!(unprobed(Some(VK), Some(glow), &[wgpu]), wgpu, "chosen by hand");
         // The name of several backends at once is read back.
