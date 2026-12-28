@@ -636,6 +636,14 @@ mod tests {
         assert_eq!(pick(&[DX, VK], &mut Vec::new(), &files, &record, probe), Some((VK, Some(()))));
         files.started(VK);
         assert_eq!(remembered(&d), [VK]);
+        // Right after it died, forced by hand: this start would leave it for last, and vulkan would only stand in.
+        let d = dir("probe-forced");
+        dies(&d, 1, DX);
+        let files = start(&d, 2);
+        assert_eq!(files.take_failed().avoid, [DX]);
+        assert_eq!(pick(&[DX, VK], &mut Vec::new(), &files, &record, probe), Some((VK, Some(()))));
+        files.started(VK);
+        assert_eq!(remembered(&d), [VK], "it failed twice");
     }
 
     /// Away from Windows there are two: wgpu and glow.
