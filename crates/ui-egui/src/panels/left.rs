@@ -825,9 +825,10 @@ fn date_rows(app: &mut LocalPhotoApp, ui: &mut egui::Ui) {
 }
 
 /// Whether the pointer is pressed, or let go this very frame. What a worker found out then waits: a row that comes or
-/// goes moves every row under it, and what is being dropped or clicked would land on another one.
+/// goes moves every row under it, and what is being dropped or clicked would land on another one. A touch or a pen the
+/// system takes back never lets go for egui: only its position is gone. (A mouse dragged out of the window has one.)
 fn rows_held(ui: &egui::Ui) -> bool {
-    ui.input(|i| i.pointer.any_down() || i.pointer.any_released())
+    ui.input(|i| i.pointer.any_released() || (i.pointer.any_down() && i.pointer.latest_pos().is_some()))
 }
 
 /// How many library photos have no file (Local browse records are not checked; see

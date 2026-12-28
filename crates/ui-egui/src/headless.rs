@@ -2287,33 +2287,54 @@ mod tests {
         assert_eq!(check(&mut h), Some(true));
     }
 
+    fn primary_button(pressed: bool) -> egui::Event {
+        let (pos, button) = (egui::pos2(400.0, 300.0), egui::PointerButton::Primary);
+        egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE }
+    }
+
+    /// What is known about the file `kind` in a frame with `events`.
+    fn file_answer(h: &mut Headless, kind: &'static str, events: Vec<egui::Event>) -> Option<bool> {
+        let raw = HeadlessView::raw_input(h.size, 1.0, h.time, events);
+        let mut got = None;
+        h.view.run(raw, |ui| got = crate::panels::left::fs_cached(ui, kind, "x", f64::INFINITY, |_| true));
+        got
+    }
+
+    /// The pointer is pressed, and the file `kind`, asked about in that frame, is answered.
+    fn answered_while_pressed(h: &mut Headless, kind: &'static str) {
+        assert_eq!(file_answer(h, kind, vec![primary_button(true)]), None);
+        let t0 = Instant::now();
+        while crate::panels::left::fs_cached_running(&h.view.ctx) > 0 && t0.elapsed() < SETTLE {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(crate::panels::left::fs_cached_running(&h.view.ctx), 0, "answered");
+    }
+
     /// An answer that lands while the pointer is pressed is shown once it is let go, and not in that same frame: what
     /// is dropped goes to the row that was there.
     #[test]
     fn a_file_system_answer_waits_for_the_pointer() {
         let mut h = demo([800.0, 600.0]);
         assert!(h.settle(SETTLE));
-        let button = |pressed: bool| egui::Event::PointerButton {
-            pos: egui::pos2(400.0, 300.0),
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let check = |h: &mut Headless, events: Vec<egui::Event>| {
-            let raw = HeadlessView::raw_input(h.size, 1.0, h.time, events);
-            let mut got = None;
-            h.view.run(raw, |ui| got = crate::panels::left::fs_cached(ui, "test-held", "x", f64::INFINITY, |_| true));
-            got
-        };
-        assert_eq!(check(&mut h, vec![button(true)]), None);
-        let t0 = Instant::now();
-        while crate::panels::left::fs_cached_running(&h.view.ctx) > 0 && t0.elapsed() < SETTLE {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(crate::panels::left::fs_cached_running(&h.view.ctx), 0, "answered");
-        assert_eq!(check(&mut h, vec![]), None, "pressed");
-        assert_eq!(check(&mut h, vec![button(false)]), None, "let go");
-        assert_eq!(check(&mut h, vec![]), Some(true));
+        answered_while_pressed(&mut h, "test-held");
+        assert_eq!(file_answer(&mut h, "test-held", vec![]), None, "pressed");
+        assert_eq!(file_answer(&mut h, "test-held", vec![primary_button(false)]), None, "let go");
+        assert_eq!(file_answer(&mut h, "test-held", vec![]), Some(true));
+    }
+
+    /// The system takes a touch back: egui is never told that it was let go, and nothing is waited for any more. A mouse
+    /// dragged out of the window also takes the pointer away, and says where it is outside in the same frame.
+    #[test]
+    fn a_cancelled_touch_holds_no_file_system_answer() {
+        let mut h = demo([800.0, 600.0]);
+        assert!(h.settle(SETTLE));
+        answered_while_pressed(&mut h, "test-outside");
+        let leaves = vec![egui::Event::PointerGone, egui::Event::PointerMoved(egui::pos2(-20.0, 300.0))];
+        assert_eq!(file_answer(&mut h, "test-outside", leaves), None, "dragged out of the window");
+        assert_eq!(file_answer(&mut h, "test-outside", vec![primary_button(false)]), None, "let go");
+        assert_eq!(file_answer(&mut h, "test-outside", vec![]), Some(true));
+        answered_while_pressed(&mut h, "test-cancelled");
+        assert_eq!(file_answer(&mut h, "test-cancelled", vec![egui::Event::PointerGone]), Some(true));
     }
 
     /// Photo > Rename Photos…: the dialog previews and renames the selection.
