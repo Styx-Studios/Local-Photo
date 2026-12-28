@@ -62,6 +62,8 @@ objc2-foundation = { workspace = true }
 craft-mcp = { workspace = true, features = ["testing"] }
 # tests record why they skip (`cargo xtask ci` lists the skips)
 localphoto-testkit = { workspace = true }
+# the errors of the event loop (src/window_gpu.rs)
+winit = { version = "0.30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 craft-update = { workspace = true }

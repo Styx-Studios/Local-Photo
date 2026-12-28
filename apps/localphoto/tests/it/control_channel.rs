@@ -41,7 +41,7 @@ pub fn app(tmp: &TestTokenDir, args: &[&str]) -> Command {
 }
 
 /// Run `cmd`, which must end by itself, before the window, within 20 s.
-fn ends(cmd: &mut Command) -> Output {
+pub fn ends(cmd: &mut Command) -> Output {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while child.try_wait().unwrap().is_none() {
@@ -76,7 +76,7 @@ fn stops_with_log(tmp: &TestTokenDir, env: &[(&str, &str)], args: &[&str]) -> (S
 
 /// A port of the test's, held so that the app can't open its channel there (and so never gets to
 /// the window).
-fn held_port() -> (TcpListener, String) {
+pub fn held_port() -> (TcpListener, String) {
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = held.local_addr().unwrap().port().to_string();
     (held, port)

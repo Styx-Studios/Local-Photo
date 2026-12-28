@@ -102,18 +102,21 @@ harmless: rendering is then on the CPU until the box is checked again. The senti
 device and every kernel build; a crash while the window's renderer starts is avoided by the backend defaults above
 or worked around with `LOCALPHOTO_GPU_BACKEND`.
 
-**The window's renderer and its fallback (Windows).** Before the window opens, each renderer is probed in
+**The window's renderer and its fallback.** On Windows, before the window opens, each renderer is probed in
 order: DX12, Vulkan, GL, then eframe's OpenGL renderer (glow). A probe creates a device and builds egui's
 pipeline inside wgpu error scopes, so a driver that cannot compile egui's shaders ("The parameter is
 incorrect. (0x80070057)" in `egui_pipeline`) is logged and skipped instead of killing the app; no pop-up
-unless that renderer was forced (#1624). The renderer
+unless that renderer was forced (#1624). On Linux and macOS none is probed: wgpu opens the window, and glow
+stands in for it when it fails. The rest is the same on the three systems. The renderer
 that worked is remembered in the settings folder (`window-renderer`); a start that dies before the window is up
 leaves `window-init-<process>.marker` (locked while the process lives), and the next start (relaunched automatically
 when it can be, at most 4 times) tries that renderer last. A single failure is only noted (`window-failures`): the start
 after that tries the same renderer again, and its second failure in a row makes the one that worked the remembered one.
 A renderer that crashes while it stands in for the first choice is noted too and left for last, but does not count as
-that second failure. To go back to a renderer put aside, start once with it forced, or delete `window-renderer`.
-`LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; DX12 stays
+that second failure. A start without a display (SSH, a text console) is no failure of any renderer. To go back to a
+renderer put aside, start once with it forced (it is remembered when it opens the window, whatever failed before), or
+delete `window-renderer`.
+`LOCALPHOTO_GPU_BACKEND=dx12 | vulkan | gl | glow` (or `WGPU_BACKEND`) forces one; on Windows DX12 stays
 first because a broken Vulkan driver can crash the process uncatchably (#136). Compute keeps its own
 device and falls back to the CPU as before.
 

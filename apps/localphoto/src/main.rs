@@ -1096,6 +1096,9 @@ fn main() -> ExitCode {
     // the window came up: a failure after this is Local Photo stopping, not a start that failed
     let came_up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let came_up_app = came_up.clone();
+    // the event loop began to make the window: only then may a failure be the renderer's (`window_gpu::after_failure`)
+    let loop_ran = std::rc::Rc::new(std::cell::Cell::new(false));
+    let loop_runs = loop_ran.clone();
     // how the window was when the app was last used (checked: the settings file is a file)
     let opens_as = prefs.as_ref().and_then(|ui| ui.window).and_then(localphoto_ui_egui::window_place::WindowPlace::checked);
     let options = eframe::NativeOptions {
@@ -1109,6 +1112,10 @@ fn main() -> ExitCode {
             .with_icon(app_icon())
             // Wayland matches the window to packaging/linux/com.localphoto.app.desktop by this id
             .with_app_id(APP_ID),
+        window_builder: Some(Box::new(move |window| {
+            loop_runs.set(true);
+            window
+        })),
         wgpu_options,
         ..Default::default()
     };
@@ -1244,13 +1251,10 @@ fn main() -> ExitCode {
     if let Err(e) = &started {
         graphics.line(&format!("{} could not open the window: {e}", window_renderer.name()));
         // the renderer never came up: start again, which tries the next one in the chain
-        if window_gpu::relaunch_after_failure(&win_files, failed_starts, &control_handle) {
+        let start_again = || window_gpu::relaunch_after_failure(&win_files, failed_starts, &control_handle);
+        let Some(cause) = window_gpu::after_failure(&win_files, e, loop_ran.get(), start_again) else {
             log::error!("Local Photo could not open its window with {}: {e}; trying the next renderer", window_renderer.name());
             return ExitCode::SUCCESS;
-        }
-        let cause = match e {
-            eframe::Error::Winit(_) | eframe::Error::WinitEventLoop(_) => Cause::Other,
-            _ => Cause::Graphics { chosen: window_gpu::only_choice() },
         };
         problems.push(format!("The {} renderer failed ({e}).", window_renderer.name()));
         let why = if cause == Cause::Other { e.to_string() } else { problems.join("\n") };

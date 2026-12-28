@@ -14,7 +14,9 @@
 //!   it only stood in for one that failed once: a start also ends because the computer went down or somebody
 //!   stopped it. The one that failed gets another chance at the next start, and its second failure in a row
 //!   (`<config>/window-failures`) settles it; the failure of another that stood in for it is not its second.
-//!   `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`) forces one.
+//!   `LOCALPHOTO_GPU_BACKEND=dx12|vulkan|gl|glow` (or `WGPU_BACKEND`) forces one, which is remembered when it opens
+//!   the window, whatever failed before.
+//! - A start that never got to a renderer (no display to open a window on) says nothing about any: [`after_failure`].
 //! - What each step came to is in `graphics.log` ([`crate::graphics_log`]).
 //!
 //! The suite's own start (`craft_platform::graphics::Launch`) is not used: `AGENTS.md` says why.
@@ -31,6 +33,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::control_server::Handle;
 use crate::graphics_log::GraphicsLog;
+use crate::startup_failure::Cause;
 
 /// The variable that chooses the window's renderer; wgpu's own `WGPU_BACKEND` stands in for it.
 pub const BACKEND_VAR: &str = "LOCALPHOTO_GPU_BACKEND";
@@ -64,6 +67,8 @@ pub struct Files {
     process: u32,
     /// The renderers in the order they are tried where none was remembered and none failed.
     chain: Vec<WindowRenderer>,
+    /// The one the environment forces.
+    forced: Option<WindowRenderer>,
     /// The marker of this start, locked: the system lets go of the lock when the process ends, however it ends, so
     /// another start tells a window that is still opening from one that died (a number alone is given again).
     armed: Mutex<Option<File>>,
@@ -88,10 +93,11 @@ impl Files {
         } else {
             vec![WindowRenderer::Wgpu(backend::window_backends()), WindowRenderer::Glow]
         };
-        Self::of_process(dir, std::process::id(), chain)
+        let forced = backend::forced_window_renderer(std::env::var(BACKEND_VAR).ok().as_deref(), std::env::var("WGPU_BACKEND").ok().as_deref());
+        Self { forced, ..Self::of_process(dir, std::process::id(), chain) }
     }
     fn of_process(dir: Option<PathBuf>, process: u32, chain: Vec<WindowRenderer>) -> Self {
-        Self { dir, process, chain, armed: Mutex::new(None), avoids: AtomicBool::new(false) }
+        Self { dir, process, chain, forced: None, armed: Mutex::new(None), avoids: AtomicBool::new(false) }
     }
     fn marker(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.join(format!("{MARKER}-{}{MARKER_END}", self.process)))
@@ -180,10 +186,11 @@ impl Files {
         Failed { last, avoid }
     }
 
-    /// The one of `failures` that would be tried before the others, had none failed.
+    /// The one of `failures` that would be tried before the others, had none failed. One out of the chain (forced by
+    /// hand in a start before, and perhaps remembered) is not tried any more.
     fn first_choice(&self, failures: &[WindowRenderer]) -> Option<WindowRenderer> {
         let remembered = Self::read(self.remembered());
-        remembered.iter().chain(&self.chain).find(|r| failures.contains(r)).copied()
+        remembered.iter().chain(&self.chain).find(|r| self.chain.contains(r) && failures.contains(r)).copied()
     }
 
     /// `r` failed its probe: when it failed before and has opened no window since, that settles it.
@@ -236,17 +243,12 @@ impl Files {
 
     /// The window's renderer is up: clear the marker and remember it, unless it stands in for a better choice that
     /// failed only once (or that has opened a window since, in another start, and has no failure left). In a start
-    /// that followed no failure, nothing was in its way, and what failed before is over.
+    /// that followed no failure, or with the renderer the person forced, it stands in for none, and what failed before
+    /// is over.
     pub fn started(&self, r: WindowRenderer) {
-        // (removed while it is locked: nobody finds it without its process)
-        if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
-            if let Err(e) = std::fs::remove_file(&path) {
-                log::warn!("window: could not remove {}: {e}", path.display());
-            }
-            drop(file);
-        }
+        self.clear_marker();
         let mut failures = Self::read(self.failures());
-        if self.avoids.load(Ordering::Relaxed) {
+        if self.avoids.load(Ordering::Relaxed) && self.forced != Some(r) {
             let Some(first) = self.first_choice(&failures) else { return };
             if first != r && self.comes_before(first, r) && count(&failures, first) < 2 {
                 // Its own failures are over; the others wait for the next start.
@@ -263,6 +265,16 @@ impl Files {
             && let Err(e) = std::fs::remove_file(&path)
         {
             log::warn!("window: could not remove {}: {e}", path.display());
+        }
+    }
+    /// This start proves nothing against its renderer: no trace of it stays.
+    fn clear_marker(&self) {
+        // (removed while it is locked: nobody finds it without its process)
+        if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
+            if let Err(e) = std::fs::remove_file(&path) {
+                log::warn!("window: could not remove {}: {e}", path.display());
+            }
+            drop(file);
         }
     }
     /// Whether `a` is tried before `b`, had none failed (one that is not in the chain is after all that are).
@@ -282,7 +294,7 @@ fn count(failures: &[WindowRenderer], r: WindowRenderer) -> usize {
 
 /// The renderer for this start: see the module docs.
 pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
-    let forced = backend::forced_window_renderer(std::env::var(BACKEND_VAR).ok().as_deref(), std::env::var("WGPU_BACKEND").ok().as_deref());
+    let forced = files.forced;
     let Failed { last: failed, avoid } = files.take_failed();
     let remembered = Files::read(files.remembered()).first().copied();
     let compiled = wgpu::Instance::enabled_backend_features();
@@ -323,14 +335,17 @@ pub fn choose(files: &Files, record: &GraphicsLog) -> Chosen {
 /// and once glow is the one remembered.
 fn unprobed(forced: Option<WindowRenderer>, remembered: Option<WindowRenderer>, avoid: &[WindowRenderer]) -> WindowRenderer {
     let glow = WindowRenderer::Glow;
-    let instead = match (avoid.iter().any(|r| *r != glow), avoid.contains(&glow)) {
-        (false, false) => remembered == Some(glow),
-        (wgpu_failed, false) => wgpu_failed,
-        (false, true) => false,
+    let wgpu = WindowRenderer::Wgpu(backend::window_backends());
+    let place = |r| avoid.iter().position(|a| *a == r);
+    let instead = match (place(wgpu), place(glow)) {
+        // (what failed is one backend forced by hand in the start before: wgpu may open with the same one)
+        (None, None) => remembered == Some(glow) || !avoid.is_empty(),
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
         // both failed: the one that failed less
-        (true, true) => avoid.first() == Some(&glow),
+        (Some(wgpu), Some(glow)) => glow < wgpu,
     };
-    if forced.map_or(instead, |f| f == glow) { glow } else { WindowRenderer::Wgpu(backend::window_backends()) }
+    if forced.map_or(instead, |f| f == glow) { glow } else { wgpu }
 }
 
 /// The variable that chose the window's renderer, where the choice left nothing else to try: on Windows the
@@ -469,6 +484,28 @@ pub fn check_pipeline(device: &wgpu::Device, build: impl FnOnce(&wgpu::Device)) 
 /// window failed ([`relaunch_after_failure`]), which may still be ending.
 pub fn failed_starts(value: Option<std::ffi::OsString>) -> u32 {
     value.and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0)
+}
+
+/// The start failed with `e` before the window's renderer came up. When a renderer may be to blame, `start_again` starts
+/// the app with the next one, and there is nothing to tell (`None`) if it does. Else the failure is no renderer's: none
+/// is tried after it, and nothing is noted, or the starts over SSH would put a good one back for good.
+///
+/// `loop_ran`: the system's event loop was there, and began to make the window. Without a display it can't be created, and
+/// no renderer was touched. Once it runs, its errors may be a renderer's: a driver that breaks the connection to the
+/// display server ends the loop with an exit status, and X11 hands over at the end what a driver did wrong.
+/// `Error::Winit` is the window itself, made before wgpu is; glow's, made for the OpenGL configuration, fails with
+/// `Error::NoGlutinConfigs`.
+pub fn after_failure(files: &Files, e: &eframe::Error, loop_ran: bool, start_again: impl FnOnce() -> bool) -> Option<Cause> {
+    let elsewhere = match e {
+        eframe::Error::WinitEventLoop(_) => !loop_ran,
+        eframe::Error::Winit(_) => true,
+        _ => false,
+    };
+    if elsewhere {
+        files.clear_marker();
+        return Some(Cause::Other);
+    }
+    if start_again() { None } else { Some(Cause::Graphics { chosen: only_choice() }) }
 }
 
 /// The start failed (error or panic) before the window's renderer came up: start the app again,
@@ -806,6 +843,104 @@ mod tests {
         assert_eq!(remembered(&d), [GL]);
     }
 
+    /// Over SSH, or in a text console: no start gets to a renderer, however many there are, and the first with a display
+    /// begins as if they had not been.
+    #[test]
+    fn a_start_without_a_display_is_no_failure_of_a_renderer() {
+        use winit::error::EventLoopError;
+        let d = dir("no-display");
+        for process in 1..=5 {
+            let files = start(&d, process);
+            assert_eq!(files.take_failed(), Failed::default());
+            files.arm(DX);
+            let e = eframe::Error::WinitEventLoop(EventLoopError::RecreationAttempt);
+            assert_eq!(after_failure(&files, &e, false, || panic!("no renderer would help")), Some(Cause::Other));
+            files.give_up();
+            assert!(!files.marker().unwrap().exists() && !files.failures().unwrap().exists());
+        }
+        // The loop ran, and ended before there was a window: the renderer's driver may have broken it.
+        let broke = eframe::Error::WinitEventLoop(EventLoopError::ExitFailure(1));
+        let files = start(&d, 6);
+        files.arm(DX);
+        assert_eq!(after_failure(&files, &broke, true, || true), None, "started again");
+        assert_eq!(after_failure(&files, &broke, true, || false), Some(Cause::Graphics { chosen: only_choice() }));
+        let failed = eframe::Error::AppCreation("no adapter".into());
+        assert_eq!(after_failure(&files, &failed, false, || true), None);
+        files.give_up();
+        assert_eq!(start(&d, 7).take_failed().last, Some(DX), "the next start knows");
+    }
+
+    /// The starts of [`starts`] away from Windows, where wgpu, with all its backends, always ends the process and glow
+    /// opens the window. How each one ended.
+    fn starts_unprobed(d: &std::path::Path, processes: std::ops::Range<u32>) -> Vec<Result<WindowRenderer, WindowRenderer>> {
+        let (glow, wgpu) = (WindowRenderer::Glow, WindowRenderer::Wgpu(backend::window_backends()));
+        let one = |process| {
+            let files = Files::of_process(Some(d.to_path_buf()), process, vec![wgpu, glow]);
+            let avoid = files.take_failed().avoid;
+            let r = unprobed(None, Files::read(files.remembered()).first().copied(), &avoid);
+            files.arm(r);
+            if r == glow {
+                files.started(r);
+                return Ok(r);
+            }
+            files.give_up();
+            Err(r)
+        };
+        processes.map(one).collect()
+    }
+
+    /// Vulkan was forced by hand and worked, then died once, and is not forced any more. It is not the first choice of the
+    /// starts without it: wgpu is, and its own two failures settle glow.
+    #[test]
+    fn one_out_of_the_chain_that_is_remembered_is_no_first_choice() {
+        let d = dir("remembered-out");
+        Files::write(start(&d, 0).remembered(), &[VK]);
+        dies(&d, 1, VK);
+        let ends = starts_unprobed(&d, 2..9);
+        assert_eq!(remembered(&d), [WindowRenderer::Glow], "{ends:?}");
+        assert_eq!(ends.iter().filter(|e| e.is_err()).count(), 2, "{ends:?}");
+        assert!(ends[4..].iter().all(|e| e.is_ok()), "{ends:?}");
+    }
+
+    /// Vulkan, forced by hand, failed before glow did. It takes no place of wgpu's, which would then be tried until the
+    /// oldest failures go.
+    #[test]
+    fn the_failure_of_one_out_of_the_chain_is_not_wgpu_s() {
+        let d = dir("failed-out");
+        Files::write(start(&d, 0).failures(), &[VK]);
+        dies(&d, 1, WindowRenderer::Glow);
+        let ends = starts_unprobed(&d, 2..9);
+        assert_eq!(remembered(&d), [WindowRenderer::Glow], "{ends:?}");
+        assert_eq!(ends.iter().filter(|e| e.is_err()).count(), 2, "{ends:?}");
+        assert!(ends[4..].iter().all(|e| e.is_ok()), "{ends:?}");
+    }
+
+    /// The way back to a renderer put aside, as the documents tell it: one start with it forced, also right after one
+    /// that died.
+    #[test]
+    fn the_renderer_forced_by_hand_that_opens_is_remembered() {
+        let d = dir("forced");
+        for failed in [&[VK][..], &[VK, DX], &[DX]] {
+            Files::write(start(&d, 0).remembered(), &[VK]);
+            for r in failed {
+                dies(&d, 1, *r);
+            }
+            let files = Files { forced: Some(DX), ..start(&d, 2) };
+            files.take_failed();
+            files.arm(DX);
+            files.started(DX);
+            assert_eq!(remembered(&d), [DX], "{failed:?}");
+            assert!(!files.failures().unwrap().exists(), "{failed:?}");
+        }
+        // Forced, but another one opened the window: it stands in as in any start.
+        dies(&d, 1, DX);
+        let files = Files { forced: Some(DX), ..start(&d, 2) };
+        files.take_failed();
+        files.arm(VK);
+        files.started(VK);
+        assert_eq!(remembered(&d), [DX]);
+    }
+
     /// Away from Windows there are two: wgpu, with all its backends, and glow. The failure of one backend forced by hand
     /// is of neither, and the starts without it don't change.
     #[test]
@@ -903,6 +1038,12 @@ mod tests {
         // Both failed: the one that failed less, or it would be the same one for ever.
         assert_eq!(unprobed(None, None, &[wgpu, glow]), wgpu);
         assert_eq!(unprobed(None, None, &[glow, wgpu]), glow);
+        // One backend forced by hand in the start before is not the wgpu that failed less or more.
+        let one = WindowRenderer::Wgpu(Backends::BROWSER_WEBGPU);
+        assert_eq!(unprobed(None, None, &[one]), glow);
+        assert_eq!(unprobed(None, None, &[one, glow]), wgpu);
+        assert_eq!(unprobed(None, None, &[one, glow, wgpu]), glow);
+        assert_eq!(unprobed(None, None, &[one, wgpu, glow]), wgpu);
         assert_eq!(unprobed(Some(glow), None, &[]), glow);
         assert_eq!(unprobed(Some(VK), Some(glow), &[wgpu]), wgpu, "chosen by hand");
         // The name of several backends at once is read back.

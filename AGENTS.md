@@ -121,8 +121,13 @@ One start that dies proves nothing against a renderer (the computer went down, s
 locked by its process, so a window still opening is never taken for a failure. After one failure the window opens with
 the next renderer, which is not remembered, and the start after that tries the first again; two failures in a row of
 that same one put it back for good, and the crash of one that stood in for it is not the second. A card that always
-crashes costs two starts with its first choice and one with each stand-in that crashes too, never more: keep both halves
-of the rule.
+crashes costs two starts with its first choice and one with each stand-in that crashes too. After that the starts open
+with the one that worked, unless one of them is stopped before its window: the next goes through those that crash once
+more. Keep both halves of the rule.
+
+A start that never gets to a renderer, as over SSH or in a text console, is no failure of one: nothing is noted, no other
+is tried, and the error is said as it is (`window_gpu::after_failure`). A renderer forced with `LOCALPHOTO_GPU_BACKEND`
+or `WGPU_BACKEND` that opens the window is always remembered.
 
 No failure to start ends in silence. `startup_failure.rs` says it on standard error and in the log and, on Windows, where
 nobody reads standard error and no program drives the app, in a message box; `graphics.log` says what was tried.
