@@ -587,6 +587,19 @@ mod tests {
         assert_eq!(remembered(&d), [DX]);
     }
 
+    /// No other renderer passes its probe, so the one left for last opens the window after all: its failure is over.
+    #[test]
+    fn the_renderer_that_failed_once_and_opens_has_no_failure_left() {
+        let d = dir("after-all");
+        dies(&d, 1, DX);
+        let files = start(&d, 2);
+        assert_eq!(files.take_failed().avoid, [DX]);
+        files.arm(DX);
+        files.started(DX);
+        assert_eq!(remembered(&d), [DX]);
+        assert!(!files.failures().unwrap().exists());
+    }
+
     /// A renderer forced by hand once died, long ago. That is no first failure of the one the windows open with.
     #[test]
     fn an_old_failure_of_another_renderer_does_not_count() {
