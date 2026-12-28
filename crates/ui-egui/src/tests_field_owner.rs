@@ -116,6 +116,10 @@ fn a_face_name_is_the_face_it_was_typed_for() {
     h.settle(SETTLE);
     ask(&mut h, "ui.text", json!({"text": "Ann"}));
     assert_eq!(typed(&h), Some((0, "Ann".into())));
+    // (what is typed becomes a step of the undo after a second without a change)
+    for _ in 0..90 {
+        h.step();
+    }
     // The box of the other face, with the keyboard still in the field: its undo is its own.
     h.app.ui.name_edit = edit(1);
     h.step();
@@ -181,6 +185,13 @@ fn a_mask_name_is_not_given_to_the_next_photos_mask() {
     h.step();
     assert!(crate::panels::notices::may_close(&mut h.app));
     assert_eq!(masks(&h, first)[0].name, "Sky");
+    // The photo changes, and the app closes before the panel is drawn again.
+    h.app.ui.renaming_mask = Some(crate::state::MaskRename { photo: PhotoId(first), mask: own.id, component: None, text: "Sea".into() });
+    h.step();
+    h.app.run("library.select", json!({"ids": [second], "active": second})).unwrap();
+    assert!(h.app.ui.renaming_mask.is_some(), "or the test proves nothing");
+    assert!(crate::panels::notices::may_close(&mut h.app));
+    assert_eq!(masks(&h, second)[0].name, others.name);
 }
 
 /// The field of a component without a name begins with what it is ("Linear Gradient"), and leaving it like that gives

@@ -140,11 +140,13 @@ fn a_panic_in_the_preferences_does_not_lose_the_sidecars() {
     app.run("develop.set", json!({"values": {"light.exposure": 1.5}})).unwrap();
     let sidecar = dir.join("files/one.xmp");
     assert!(!sidecar.exists(), "not while it is dragged");
+    let mut then = None;
     app.save_for_session_end(|app| {
-        // The library, which can't be made again, comes before a sidecar, which can.
-        assert!(app.session.interaction.is_none() && !sidecar.exists() && app.session.unsaved_sidecars() == 1);
+        // (checked outside: a check that fails here is one more panic that is caught)
+        then = Some((app.session.interaction.is_none(), sidecar.exists(), app.session.unsaved_sidecars()));
         panic!("a test's");
     });
+    assert_eq!(then, Some((true, false, 1)), "the library, which can't be made again, comes before a sidecar, which can");
     assert!(sidecar.exists() && app.session.unsaved_sidecars() == 0);
     assert!(!app.session.defer_sidecars, "called off: they go back to being written at once");
 }
