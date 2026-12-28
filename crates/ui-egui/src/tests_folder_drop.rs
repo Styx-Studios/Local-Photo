@@ -363,7 +363,8 @@ fn while_files_are_looked_for(root: &Path, trip: &Path, home: &Path) -> (Headles
     assert!(h.settle(T));
     let disk = slow_disk(&mut h);
     let garden = id_of(&h, "garden.png");
-    h.app.run("photo.rate", json!({"ids": [garden], "rating": 1})).unwrap();
+    h.app.session.selection = localphoto_engine::Selection::single(localphoto_catalog::PhotoId(garden));
+    h.app.run("photo.rate", json!({"rating": 1})).unwrap();
     h.step();
     assert!(checking(&h), "the catalog changed: the files are looked for again");
     let target = folder_row(&h, home).unwrap();
