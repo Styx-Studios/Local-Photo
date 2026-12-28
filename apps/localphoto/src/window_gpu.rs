@@ -211,7 +211,8 @@ impl Files {
     }
 
     /// The window's renderer is up: clear the marker and remember it, unless it stands in for one that failed only
-    /// once. In a start that avoided none, nothing was in its way, and what failed before is over.
+    /// once (or that has opened a window since, in another start, and has no failure left). In a start that avoided
+    /// none, nothing was in its way, and what failed before is over.
     pub fn started(&self, r: WindowRenderer) {
         // (removed while it is locked: nobody finds it without its process)
         if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
@@ -221,7 +222,7 @@ impl Files {
             drop(file);
         }
         let failures = Self::read(self.failures());
-        if self.avoids.load(Ordering::Relaxed) && matches!(failures.as_slice(), [once] if *once != r) {
+        if self.avoids.load(Ordering::Relaxed) && failures.len() < 2 && !failures.contains(&r) {
             return;
         }
         Self::write(self.remembered(), &[r]);
@@ -568,6 +569,22 @@ mod tests {
         assert_eq!(remembered(&d), [VK]);
         opens(9, VK, &[]);
         assert_eq!(remembered(&d), [VK]);
+    }
+
+    /// The start that leaves DX12 for last is still opening when the next one opens with it: it works, and vulkan only
+    /// stood in for it.
+    #[test]
+    fn a_stand_in_that_opens_after_the_one_it_stood_in_for_is_not_remembered() {
+        let d = dir("overlap");
+        dies(&d, 1, DX);
+        let (second, third) = (start(&d, 2), start(&d, 3));
+        assert_eq!(second.take_failed().avoid, [DX]);
+        second.arm(VK);
+        assert_eq!(third.take_failed(), Failed::default());
+        third.arm(DX);
+        third.started(DX);
+        second.started(VK);
+        assert_eq!(remembered(&d), [DX]);
     }
 
     /// A renderer forced by hand once died, long ago. That is no first failure of the one the windows open with.
