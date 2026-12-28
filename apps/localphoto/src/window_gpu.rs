@@ -149,12 +149,21 @@ impl Files {
                 continue;
             }
             let named = std::io::read_to_string(&file).map(|text| Self::parse(&text)).unwrap_or_default();
-            if let Err(e) = std::fs::remove_file(&path) {
-                log::warn!("window: could not remove {}: {e}", path.display());
-            }
+            Self::discard(&file, &path);
             died.extend(named.into_iter().filter(|r| !died.contains(r)).collect::<Vec<_>>());
         }
         died
+    }
+
+    /// Removes the marker `file`, at `path`. Emptied first: another program (an antivirus) may have it open and not let
+    /// it be deleted, and what is left must name nobody, or every start would find the same failure again.
+    fn discard(file: &File, path: &std::path::Path) {
+        if let Err(e) = file.set_len(0) {
+            log::warn!("window: could not empty {}: {e}", path.display());
+        }
+        if let Err(e) = std::fs::remove_file(path) {
+            log::warn!("window: could not remove {}: {e}", path.display());
+        }
     }
 
     /// What failed before this start. Right after a failure every renderer that failed is left for last; after a
@@ -271,9 +280,7 @@ impl Files {
     fn clear_marker(&self) {
         // (removed while it is locked: nobody finds it without its process)
         if let (Some(file), Some(path)) = (self.held().take(), self.marker()) {
-            if let Err(e) = std::fs::remove_file(&path) {
-                log::warn!("window: could not remove {}: {e}", path.display());
-            }
+            Self::discard(&file, &path);
             drop(file);
         }
     }
@@ -609,6 +616,44 @@ mod tests {
         // the one marker of the versions up to 0.3.8
         std::fs::write(d.join("window-init.marker"), "dx12\n").unwrap();
         assert_eq!(start(&d, 2).take_failed().last, Some(DX));
+        // what is left of one that could not be deleted
+        let left = d.join("window-init-9.marker");
+        std::fs::write(&left, "").unwrap();
+        assert_eq!(start(&d, 3).take_failed(), Failed { last: None, avoid: vec![] });
+        assert!(!left.exists());
+    }
+
+    /// Another program (an antivirus, a script) has the marker open and doesn't let it be deleted: it stays, and names
+    /// nobody. One start that died is one failure, however many starts find what is left, and one that opened is none.
+    #[cfg(windows)]
+    #[test]
+    fn a_marker_that_cannot_be_deleted_counts_once() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let hold = |files: &Files| {
+            let (read, write) = (1, 2);
+            OpenOptions::new().read(true).share_mode(read | write).open(files.marker().unwrap()).unwrap()
+        };
+        let d = dir("held");
+        let (first, fifth) = (start(&d, 1), start(&d, 5));
+        dies(&d, 1, DX);
+        let held = hold(&first);
+        let files = start(&d, 2);
+        assert_eq!(files.take_failed(), Failed { last: Some(DX), avoid: vec![DX] });
+        files.arm(VK);
+        files.started(VK);
+        assert!(first.marker().unwrap().exists(), "it could be deleted");
+        assert_eq!(start(&d, 3).take_failed(), Failed::default(), "counted again");
+        assert_eq!(Files::read(first.failures()), [DX]);
+        drop(held);
+        assert_eq!(start(&d, 4).take_failed(), Failed::default());
+        assert!(!first.marker().unwrap().exists(), "nobody has it open now");
+        // The same for a window that did open.
+        fifth.arm(DX);
+        let held = hold(&fifth);
+        fifth.started(DX);
+        assert!(fifth.marker().unwrap().exists(), "it could be deleted");
+        assert_eq!(start(&d, 6).take_failed(), Failed::default(), "it opened");
+        drop(held);
     }
 
     /// Two windows opened one after the other: the first is still opening, and is no failure; nor does the second take
