@@ -155,10 +155,11 @@ the focus while its item changes calls `TextEditState::clear_undoer`, and a butt
 
 Photos, albums and faces are numbered per library. Opening another one saves the open fields first, then forgets whatever
 goes by a number: in the engine as it opens the library (`open_stores`), in the interface in `forget_the_last_library`
-(`panels/settings.rs`). The XMP sidecars that wait get one more second, and what is left is told. When the other library
-doesn't open, the first one is opened again with what no file of it says (`Session::left_behind`). A new field that
-holds such a number goes in one of the two, and background work that ends on photos by number carries its library, or
-keeps the library from being switched as a merge does.
+(`panels/settings.rs`). The XMP sidecars that wait are written wherever their file is known to be there; a file nobody
+knows of yet is waited for up to a second, and what is left is told. When the other library doesn't open, the first one
+is opened again with what no file of it says (`Session::left_behind`). A new field that holds such a number goes in one
+of the two, and background work that ends on photos by number carries its library, or keeps the library from being
+switched as a merge does.
 
 A row that comes or goes moves the ones under it, and a photo dropped on a folder moves its file there. What a worker
 thread finds out about files changes the sidebar only while no button is down (`rows_held` in `panels/left.rs`), and is

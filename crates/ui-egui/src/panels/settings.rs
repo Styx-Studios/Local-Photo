@@ -1375,8 +1375,9 @@ pub fn open_library(app: &mut LocalPhotoApp, p: &Value) -> Result<Value, String>
     switch_library(app, &path)
 }
 
-/// How long closing a library to open another waits for its last XMP sidecars, with the window still. (A test has all the
-/// time it needs: what it asks is whether they are waited for.)
+/// How long closing a library to open another waits, with the window still, to know whether the files of its last XMP
+/// sidecars are there; those that are get theirs, however many. (A test has all the time it needs: what it asks is
+/// whether they are waited for.)
 const LAST_SIDECARS: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 300 } else { 1 });
 
 /// Close the current library and open the one at `path`. If it can't be opened (locked by
@@ -1392,7 +1393,7 @@ fn switch_library(app: &mut LocalPhotoApp, path: &str) -> Result<Value, String> 
     // What is typed in an open field is for the photos of the library being left; and so are the XMP sidecars that
     // wait, which get a last chance.
     app.save_open_fields();
-    app.session.retry_unsaved_sidecars_until(web_time::Instant::now() + LAST_SIDECARS);
+    app.session.write_last_sidecars(web_time::Instant::now() + LAST_SIDECARS);
     let unwritten = app.session.unsaved_sidecars();
     if unwritten > 0 {
         log::warn!("the library is closed with {unwritten} XMP sidecars to write");

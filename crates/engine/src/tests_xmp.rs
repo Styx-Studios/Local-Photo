@@ -1646,6 +1646,38 @@ fn the_last_sidecars_wait_to_know_whether_their_files_are_there() {
     let _ = std::fs::remove_dir_all(&src);
 }
 
+/// A library that closes has all the time its reachable files take: only the one nobody has an answer for is given up.
+#[test]
+fn every_last_sidecar_within_reach_is_written_after_the_deadline() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (src, mut s) = six_sidecars_waiting("reach");
+    let answers = std::sync::Arc::new(AtomicBool::new(false));
+    let awake = answers.clone();
+    s.media.availability.set_probe(std::sync::Arc::new(move |path| {
+        while path.ends_with("5.png") && !awake.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        true
+    }));
+    s.media.availability.run_in_background(std::sync::Arc::new(|| {}));
+    let path = |p: &localphoto_catalog::Photo| match &p.source {
+        localphoto_catalog::Source::File { path } => path.clone(),
+        other => panic!("not a file: {other:?}"),
+    };
+    let there: Vec<String> = s.catalog.photos().map(path).filter(|p| !p.ends_with("5.png")).collect();
+    assert_eq!(there.len(), 5);
+    let started = std::time::Instant::now();
+    while there.iter().any(|p| s.media.availability.exists(p).is_none()) {
+        assert!(started.elapsed().as_secs() < 60, "the files are never found");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(s.write_last_sidecars(web_time::Instant::now()), 5);
+    assert_eq!(s.unsaved_sidecars(), 1);
+    answers.store(true, Ordering::SeqCst);
+    assert_eq!(s.write_last_sidecars(web_time::Instant::now() + std::time::Duration::from_secs(60)), 1, "waited for");
+    let _ = std::fs::remove_dir_all(&src);
+}
+
 /// An automatic sidecar write that fails (here the folder is read-only, as a network share that dropped out or went
 /// read-only) waits instead of being forgotten, and `library.retrySidecars` writes it once the folder takes writes
 /// again.

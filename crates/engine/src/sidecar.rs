@@ -913,16 +913,24 @@ impl Session {
     /// touching the disk for the others); photos that are gone, or with auto-write off, are dropped from the wait.
     /// Returns how many were written.
     pub fn retry_unsaved_sidecars(&mut self) -> usize {
-        self.write_waiting_sidecars(None)
+        self.write_waiting_sidecars(None, None)
     }
 
     /// The same when there is no later: a file the availability cache knows nothing of yet is waited for, and nothing
     /// new begins after `deadline`. A folder that answers slowly costs what is left of the time, not a try per photo.
     pub fn retry_unsaved_sidecars_until(&mut self, deadline: web_time::Instant) -> usize {
-        self.write_waiting_sidecars(Some(deadline))
+        self.write_waiting_sidecars(Some(deadline), Some(deadline))
     }
 
-    fn write_waiting_sidecars(&mut self, deadline: Option<web_time::Instant>) -> usize {
+    /// The same for a library that is being closed, with nobody to end the process meanwhile: every sidecar whose file
+    /// is known to be there is written, however long that takes, and only the files the availability cache knows nothing
+    /// of are not waited for after `deadline`.
+    pub fn write_last_sidecars(&mut self, deadline: web_time::Instant) -> usize {
+        self.write_waiting_sidecars(None, Some(deadline))
+    }
+
+    /// `stop`: nothing new begins after it. `ask_until`: how long a file nobody knows of yet is waited for.
+    fn write_waiting_sidecars(&mut self, stop: Option<web_time::Instant>, ask_until: Option<web_time::Instant>) -> usize {
         if !self.xmp.auto_write {
             self.unsaved_sidecars.clear();
             return 0;
@@ -936,13 +944,14 @@ impl Session {
                 Some(path) => waiting.push((id, path)),
             }
         }
-        let over = || deadline.is_some_and(|d| web_time::Instant::now() >= d);
+        let past = |d: web_time::Instant| web_time::Instant::now() >= d;
         let mut owners = None;
         let mut written = 0;
+        let mut last_look = false;
         loop {
             let mut unknown = Vec::new();
             for (id, path) in waiting {
-                if over() {
+                if stop.is_some_and(past) {
                     return written;
                 }
                 match self.media.availability.exists(&path) {
@@ -965,11 +974,13 @@ impl Session {
                     Err(e) => log::debug!("retry XMP: {e}"),
                 }
             }
-            if deadline.is_none() || unknown.is_empty() {
-                return written;
+            let Some(deadline) = ask_until.filter(|_| !unknown.is_empty() && !last_look) else { return written };
+            // (what was answered while the others were being written is still looked at)
+            last_look = past(deadline);
+            if !last_look {
+                // (the cache's worker is asking; it is the one a dead share holds)
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            // (the cache's worker is asking; it is the one a dead share holds)
-            std::thread::sleep(std::time::Duration::from_millis(5));
             waiting = unknown;
         }
     }
